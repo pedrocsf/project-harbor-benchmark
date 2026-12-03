@@ -28,3 +28,11 @@ class ResultExportError(DomainError):
 
 class RunImportError(DomainError):
     pass
+
+
+class InvalidPromptTemplateError(DomainError):
+    pass
+
+
+class ComparisonError(DomainError):
+    pass

@@ -2,13 +2,13 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from domain.entities.evaluation_result import EvaluationResult
-from domain.entities.evaluation_sample import EvaluationSample
 from domain.entities.imported_answer import ImportedAnswer
 from domain.entities.imported_run import ImportedRun
 from domain.entities.question import Question
 from domain.entities.question_score import QuestionScore
 from domain.errors import EvaluationCancelledError, RunImportError
 from domain.scoring.scoring_method import ScoringMethod
+from domain.usecases.attempt_scoring import score_attempts
 from domain.usecases.progress import CancellationCheck, ProgressListener, ignore_progress, never_cancelled
 
 MISSING_ANSWERS_MESSAGE = "The imported run has no answer for question(s): {identifiers}."
@@ -38,12 +38,24 @@ class ScoreImportedRun:
             if was_cancelled():
                 raise EvaluationCancelledError()
             answer = answers[question.identifier]
-            sample = EvaluationSample(question, answer.answer, answer.contexts)
-            score = request.method.score_sample(sample)
-            scores.append(QuestionScore(question, answer.answer, score, answer.response_seconds, answer.contexts))
+            score, attempt_scores = score_attempts(
+                request.method, question, answer.answer, answer.contexts, answer.attempt_answers
+            )
+            scores.append(
+                QuestionScore(
+                    question=question,
+                    given_answer=answer.answer,
+                    score=score,
+                    response_seconds=answer.response_seconds,
+                    contexts=answer.contexts,
+                    token_usage=answer.token_usage,
+                    attempt_answers=answer.attempt_answers,
+                    attempt_scores=attempt_scores,
+                )
+            )
             notify_progress(position, len(request.questions))
 
-        return EvaluationResult(tuple(scores), datetime.now(), request.method)
+        return EvaluationResult(tuple(scores), datetime.now(), request.method, prompt=request.run.prompt)
 
     def _answers_by_question(self, request: ScoreImportedRunRequest) -> dict[str, ImportedAnswer]:
         answers = {answer.question_identifier: answer for answer in request.run.answers}

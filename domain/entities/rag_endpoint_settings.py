@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from domain.entities.prompt_settings import PromptSettings
+
 DEFAULT_ANSWER_FIELD = "answer"
 DEFAULT_CONTEXTS_FIELD = "contexts"
 
@@ -11,3 +13,4 @@ class RagEndpointSettings:
     model_name: str | None = None
     answer_field: str = DEFAULT_ANSWER_FIELD
     contexts_field: str = DEFAULT_CONTEXTS_FIELD
+    prompt: PromptSettings | None = None

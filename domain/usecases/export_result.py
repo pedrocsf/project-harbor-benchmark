@@ -2,12 +2,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from domain.entities.evaluation_result import EvaluationResult
-from domain.entities.evaluation_sample import EvaluationSample
 from domain.repositories.result_repository import CompanionScores, ResultRepository
 from domain.scoring.sample_requirements import MetricGroup, available_requirements
 from domain.scoring.scoring_method import ScoringMethod
+from domain.usecases.attempt_scoring import score_attempts
 
-COMPANION_GROUPS = (MetricGroup.RETRIEVAL, MetricGroup.GROUNDING)
+COMPANION_GROUPS = (MetricGroup.RETRIEVAL, MetricGroup.GROUNDING, MetricGroup.PROMPT)
 
 
 class ExportResult:
@@ -19,10 +19,13 @@ class ExportResult:
         self._result_repository.save(result, destination, self._companion_scores(result))
 
     def _companion_scores(self, result: EvaluationResult) -> CompanionScores:
-        available = available_requirements((score.question for score in result.scores), result.has_contexts)
+        available = available_requirements(
+            (score.question for score in result.scores), result.has_contexts, result.has_multiple_runs
+        )
         return {
             method.identifier: tuple(
-                method.score_sample(EvaluationSample.from_score(score)) for score in result.scores
+                score_attempts(method, score.question, score.given_answer, score.contexts, score.attempt_answers)[0]
+                for score in result.scores
             )
             for method in self._companion_methods
             if self._is_companion(method, result, available)

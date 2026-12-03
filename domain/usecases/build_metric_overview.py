@@ -1,10 +1,10 @@
 from collections.abc import Sequence
 
 from domain.entities.evaluation_result import EvaluationResult
-from domain.entities.evaluation_sample import EvaluationSample
 from domain.entities.metric_overview import MetricOverview, MetricOverviewEntry
 from domain.scoring.sample_requirements import MetricGroup, available_requirements
 from domain.scoring.scoring_method import ScoringMethod
+from domain.usecases.attempt_scoring import score_attempts
 
 
 class BuildMetricOverview:
@@ -33,10 +33,13 @@ class BuildMetricOverview:
         if method.uses_language_model:
             return False
         return method.requirements <= available_requirements(
-            (score.question for score in result.scores), result.has_contexts
+            (score.question for score in result.scores), result.has_contexts, result.has_multiple_runs
         )
 
     def _scores_for(self, result: EvaluationResult, method: ScoringMethod) -> tuple[float, ...]:
         if method.identifier == result.method.identifier:
             return tuple(score.score for score in result.scores)
-        return tuple(method.score_sample(EvaluationSample.from_score(score)) for score in result.scores)
+        return tuple(
+            score_attempts(method, score.question, score.given_answer, score.contexts, score.attempt_answers)[0]
+            for score in result.scores
+        )

@@ -10,6 +10,7 @@ class EvaluationSample:
     question: Question
     given_answer: str
     contexts: tuple[RetrievedContext, ...] | None = None
+    attempt_answers: tuple[str, ...] | None = None
 
     @property
     def question_text(self) -> str:
@@ -23,6 +24,10 @@ class EvaluationSample:
     def has_contexts(self) -> bool:
         return self.contexts is not None
 
+    @property
+    def has_multiple_runs(self) -> bool:
+        return self.attempt_answers is not None and len(self.attempt_answers) > 1
+
     @classmethod
     def from_score(cls, score: QuestionScore) -> "EvaluationSample":
-        return cls(score.question, score.given_answer, score.contexts)
+        return cls(score.question, score.given_answer, score.contexts, score.attempt_answers)
