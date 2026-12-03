@@ -2,22 +2,42 @@ import json
 from pathlib import Path
 
 from data.contexts_payload import ContextsFormatError, parse_contexts
+from data.prompt_payload import parse_prompt_payload, parse_token_usage
 from domain.entities.imported_answer import ImportedAnswer
-from domain.errors import RunImportError
+from domain.entities.prompt_settings import PromptSettings
+from domain.errors import InvalidPromptTemplateError, RunImportError
 from domain.repositories.run_import_repository import RunImportRepository
 
 JSONL_SUFFIX = ".jsonl"
 EXPORTED_SCORES_KEY = "scores"
+EXPORTED_PROMPT_KEY = "prompt"
 IDENTIFIER_KEY = "id"
 ANSWER_KEYS = ("answer", "given_answer")
 CONTEXTS_KEY = "contexts"
 RESPONSE_SECONDS_KEY = "response_seconds"
+INPUT_TOKENS_KEY = "input_tokens"
+OUTPUT_TOKENS_KEY = "output_tokens"
+ATTEMPT_ANSWERS_KEY = "attempt_answers"
 
 
 class JsonRunImportRepository(RunImportRepository):
     def load(self, source: Path) -> list[ImportedAnswer]:
         entries = self._read_entries(source)
         return [self._build_answer(position, entry) for position, entry in enumerate(entries, start=1)]
+
+    def load_prompt(self, source: Path) -> PromptSettings | None:
+        if source.suffix.lower() == JSONL_SUFFIX:
+            return None
+        try:
+            content = json.loads(source.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(content, dict) or EXPORTED_PROMPT_KEY not in content:
+            return None
+        try:
+            return parse_prompt_payload(content.get(EXPORTED_PROMPT_KEY))
+        except (InvalidPromptTemplateError, TypeError, ValueError):
+            return None
 
     def _read_entries(self, source: Path) -> list:
         try:
@@ -64,6 +84,8 @@ class JsonRunImportRepository(RunImportRepository):
             answer=self._read_answer(position, entry),
             contexts=self._read_contexts(position, entry),
             response_seconds=self._read_response_seconds(position, entry),
+            token_usage=parse_token_usage(entry.get(INPUT_TOKENS_KEY), entry.get(OUTPUT_TOKENS_KEY)),
+            attempt_answers=self._read_attempt_answers(position, entry),
         )
 
     def _read_answer(self, position: int, entry: dict) -> str:
@@ -92,3 +114,11 @@ class JsonRunImportRepository(RunImportRepository):
         if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or seconds < 0:
             raise RunImportError(f"The field 'response_seconds' of answer {position} must be a positive number.")
         return float(seconds)
+
+    def _read_attempt_answers(self, position: int, entry: dict) -> tuple[str, ...] | None:
+        raw = entry.get(ATTEMPT_ANSWERS_KEY)
+        if raw is None:
+            return None
+        if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
+            raise RunImportError(f"The field 'attempt_answers' of answer {position} must be a list of text.")
+        return tuple(raw)

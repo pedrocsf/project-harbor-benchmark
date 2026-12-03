@@ -4,6 +4,7 @@ import httpx
 
 from data.contexts_payload import ContextsFormatError, parse_contexts
 from data.gateways.gateway_http import normalize_url, post_json
+from data.prompt_payload import extract_openai_token_usage
 from domain.entities.rag_answer import RagAnswer
 from domain.entities.rag_endpoint_settings import RagEndpointSettings
 from domain.errors import LanguageModelError
@@ -64,14 +65,26 @@ class RagEndpointGateway(RagGateway):
         return RagAnswer(
             self._read_answer(document, settings.answer_field),
             self._read_contexts(document, settings.contexts_field),
+            extract_openai_token_usage(document),
         )
 
     def _build_payload(self, settings: RagEndpointSettings, question_text: str, is_openai_compatible: bool) -> dict:
         if not is_openai_compatible:
-            return {QUESTION_KEY: question_text}
-        payload = {"messages": [{"role": "user", "content": question_text}]}
+            payload: dict = {QUESTION_KEY: question_text}
+            if settings.prompt is not None and settings.prompt.has_system_prompt:
+                payload["system_prompt"] = settings.prompt.system_prompt
+            if settings.prompt is not None and settings.prompt.effective_temperature is not None:
+                payload["temperature"] = settings.prompt.effective_temperature
+            return payload
+        messages = []
+        if settings.prompt is not None and settings.prompt.has_system_prompt:
+            messages.append({"role": "system", "content": settings.prompt.system_prompt})
+        messages.append({"role": "user", "content": question_text})
+        payload = {"messages": messages}
         if settings.model_name:
             payload["model"] = settings.model_name
+        if settings.prompt is not None and settings.prompt.effective_temperature is not None:
+            payload["temperature"] = settings.prompt.effective_temperature
         return payload
 
     def _read_json(self, response: httpx.Response) -> object:
@@ -82,10 +95,11 @@ class RagEndpointGateway(RagGateway):
 
     def _read_openai_answer(self, document: object, contexts_field: str) -> RagAnswer:
         answer = self._read_answer(document, OPENAI_ANSWER_PATH)
+        token_usage = extract_openai_token_usage(document)
         for root in OPENAI_CONTEXT_ROOTS:
             path = _join_path(root, contexts_field)
             if resolve_field(document, path) is not _MISSING:
-                return RagAnswer(answer, self._read_contexts(document, path))
+                return RagAnswer(answer, self._read_contexts(document, path), token_usage)
         raise LanguageModelError(MISSING_FIELD_MESSAGE.format(path=contexts_field))
 
     def _read_answer(self, document: object, path: str) -> str:

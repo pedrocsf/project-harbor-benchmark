@@ -2,6 +2,7 @@ from urllib.parse import urlsplit
 
 from data.gateways.gateway_http import normalize_url
 from domain.entities.language_model_settings import LanguageModelSettings
+from domain.entities.token_usage import ModelResponse
 from domain.gateways.language_model_gateway import LanguageModelGateway
 
 ANTHROPIC_HOST = "api.anthropic.com"
@@ -24,6 +25,11 @@ class ProviderRoutingGateway(LanguageModelGateway):
         self, settings: LanguageModelSettings, question_text: str, temperature: float | None = None
     ) -> str:
         return self._select_gateway(settings.endpoint_url).ask(settings, question_text, temperature)
+
+    def ask_with_metadata(
+        self, settings: LanguageModelSettings, question_text: str, temperature: float | None = None
+    ) -> ModelResponse:
+        return self._select_gateway(settings.endpoint_url).ask_with_metadata(settings, question_text, temperature)
 
     def _select_gateway(self, endpoint_url: str) -> LanguageModelGateway:
         parts = urlsplit(normalize_url(endpoint_url))

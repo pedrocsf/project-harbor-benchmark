@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 from data.contexts_payload import contexts_to_payload
+from data.prompt_payload import prompt_to_payload
 from domain.entities.evaluation_metrics import EvaluationMetrics
 from domain.entities.evaluation_result import EvaluationResult
 from domain.entities.question_score import QuestionScore
@@ -13,6 +14,7 @@ JSON_SUFFIX = ".json"
 CSV_SUFFIX = ".csv"
 CSV_COLUMNS = ("id", "question", "expected_answer", "given_answer", "method", "score", "response_seconds")
 CSV_CONTEXT_COLUMNS = ("context_count", "context_ids")
+CSV_TOKEN_COLUMNS = ("input_tokens", "output_tokens")
 CONTEXT_ID_SEPARATOR = " | "
 MISSING_CONTEXT_ID = "?"
 
@@ -45,6 +47,10 @@ def _metrics_to_dict(metrics: EvaluationMetrics) -> dict:
         "total_response_seconds": metrics.total_response_seconds,
         "empty_answer_count": metrics.empty_answer_count,
         "average_answer_length": metrics.average_answer_length,
+        "total_input_tokens": metrics.total_input_tokens,
+        "total_output_tokens": metrics.total_output_tokens,
+        "average_total_tokens": metrics.average_total_tokens,
+        "runs_per_question": metrics.runs_per_question,
     }
 
 
@@ -82,6 +88,8 @@ class FileResultRepository(ResultRepository):
                 for position, score in enumerate(result.scores)
             ],
         }
+        if result.prompt is not None:
+            document["prompt"] = prompt_to_payload(result.prompt)
         if companion_scores:
             document["companion_averages"] = {
                 identifier: sum(scores) / len(scores) for identifier, scores in companion_scores.items() if scores
@@ -92,13 +100,26 @@ class FileResultRepository(ResultRepository):
         row = _score_to_row(score, result.method.identifier)
         if score.contexts is not None:
             row["contexts"] = contexts_to_payload(score.contexts)
+        if score.token_usage is not None and score.token_usage.has_counts:
+            row["input_tokens"] = score.token_usage.input_tokens
+            row["output_tokens"] = score.token_usage.output_tokens
+        if score.attempt_answers is not None:
+            row["attempt_answers"] = list(score.attempt_answers)
+        if score.attempt_scores is not None:
+            row["attempt_scores"] = list(score.attempt_scores)
         if companions:
             row["companion_scores"] = companions
         return row
 
     def _write_csv(self, result: EvaluationResult, destination: Path, companion_scores: CompanionScores) -> None:
         has_contexts = any(score.contexts is not None for score in result.scores)
-        columns = CSV_COLUMNS + (CSV_CONTEXT_COLUMNS if has_contexts else ()) + tuple(companion_scores)
+        has_tokens = result.has_token_usage
+        columns = (
+            CSV_COLUMNS
+            + (CSV_CONTEXT_COLUMNS if has_contexts else ())
+            + (CSV_TOKEN_COLUMNS if has_tokens else ())
+            + tuple(companion_scores)
+        )
         with destination.open("w", encoding="utf-8-sig", newline="") as output:
             writer = csv.DictWriter(output, fieldnames=columns)
             writer.writeheader()
@@ -106,6 +127,8 @@ class FileResultRepository(ResultRepository):
                 row = _score_to_row(score, result.method.identifier)
                 if has_contexts:
                     row.update(self._context_columns(score))
+                if has_tokens:
+                    row.update(self._token_columns(score))
                 row.update(_companion_values(companion_scores, position))
                 writer.writerow(row)
 
@@ -113,3 +136,11 @@ class FileResultRepository(ResultRepository):
         if score.contexts is None:
             return {"context_count": "", "context_ids": ""}
         return {"context_count": len(score.contexts), "context_ids": _context_ids_text(score)}
+
+    def _token_columns(self, score: QuestionScore) -> dict:
+        if score.token_usage is None:
+            return {"input_tokens": "", "output_tokens": ""}
+        return {
+            "input_tokens": "" if score.token_usage.input_tokens is None else score.token_usage.input_tokens,
+            "output_tokens": "" if score.token_usage.output_tokens is None else score.token_usage.output_tokens,
+        }
