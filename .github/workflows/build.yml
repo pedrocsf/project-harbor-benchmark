@@ -51,9 +51,36 @@ jobs:
           name: LlmEvaluator-windows
           path: dist/LlmEvaluator-windows.zip
 
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install -r requirements-dev.txt
+      - run: QT_QPA_PLATFORM=offscreen python -m pytest -q
+      - run: python scripts/prefetch_model.py
+      - name: Gerar icone macOS
+        run: |
+          mkdir -p packaging/macos build/icon.iconset
+          for size in 16 32 128 256 512; do
+            sips -z $size $size presentation/assets/logo.png --out build/icon.iconset/icon_${size}x${size}.png
+            double=$((size * 2))
+            sips -z $double $double presentation/assets/logo.png --out build/icon.iconset/icon_${size}x${size}@2x.png
+          done
+          iconutil -c icns build/icon.iconset -o packaging/macos/llm-evaluator.icns
+      - run: python -m PyInstaller --noconfirm llm_evaluator.spec
+      - name: Compactar
+        run: ditto -c -k --sequesterRsrc --keepParent dist/LlmEvaluator.app dist/LlmEvaluator-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LlmEvaluator-macos
+          path: dist/LlmEvaluator-macos.zip
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows]
+    needs: [linux, windows, macos]
     runs-on: ubuntu-22.04
     permissions:
       contents: write

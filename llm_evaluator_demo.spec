@@ -1,6 +1,10 @@
+import sys
+from pathlib import Path
+
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 APP_NAME = "LlmEvaluatorDemo"
+MACOS_ICON_PATH = Path("packaging/macos/llm-evaluator.icns")
 
 analysis = Analysis(
     ["main_demo.py"],
@@ -24,3 +28,16 @@ collection = COLLECT(
     analysis.datas,
     name=APP_NAME,
 )
+
+if sys.platform == "darwin":
+    app = BUNDLE(
+        collection,
+        name=f"{APP_NAME}.app",
+        icon=str(MACOS_ICON_PATH) if MACOS_ICON_PATH.exists() else None,
+        bundle_identifier="com.projectharbor.benchmark.demo",
+        info_plist={
+            "CFBundleDisplayName": "Project Harbor Benchmark (Demo)",
+            "CFBundleShortVersionString": "1.0.0",
+            "NSHighResolutionCapable": True,
+        },
+    )

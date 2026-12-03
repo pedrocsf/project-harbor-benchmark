@@ -9,12 +9,12 @@
 [![Python](https://img.shields.io/badge/Python-3.14-3776ab?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Qt](https://img.shields.io/badge/Qt-PySide6-41cd52?style=flat-square&logo=qt&logoColor=white)](https://doc.qt.io/qtforpython-6/)
 [![ONNX](https://img.shields.io/badge/ONNX-fastembed-005ced?style=flat-square&logo=onnx&logoColor=white)](https://github.com/qdrant/fastembed)
-[![Metrics](https://img.shields.io/badge/metrics-21-e8335d?style=flat-square)](#metrics)
+[![Metrics](https://img.shields.io/badge/metrics-25-e8335d?style=flat-square)](#metrics)
 [![PyInstaller](https://img.shields.io/badge/packaged_with-PyInstaller-2c3e50?style=flat-square)](https://pyinstaller.org/)
-[![Platforms](https://img.shields.io/badge/platform-Linux_%7C_Windows-0f172a?style=flat-square)](#quick-start)
+[![Platforms](https://img.shields.io/badge/platform-Linux_%7C_Windows_%7C_macOS-0f172a?style=flat-square)](#quick-start)
 [![MIT license](https://img.shields.io/badge/license-MIT-f4c430?style=flat-square)](LICENSE)
 
-[Features](#features) · [Quick start](#quick-start) · [Usage](#usage) · [RAG](#evaluating-rag-systems) · [Metrics](#metrics) · [License](#license)
+[Features](#features) · [Quick start](#quick-start) · [Usage](#usage) · [Prompt testing](#prompt-testing-and-ab-comparison) · [RAG](#evaluating-rag-systems) · [Metrics](#metrics) · [License](#license)
 
 </div>
 
@@ -26,11 +26,13 @@
 
 <br />
 
-Project Harbor Benchmark lets a team evaluate different LLM approaches on the same dataset in the same way. For each question, the app calls your model through an OpenAI-compatible endpoint (for example `http://127.0.0.1:1234/v1/chat/completions`), or through the native Anthropic or Gemini API, compares the answer with the expected one, and scores it from 0 to 1 with any of 21 metrics. For RAG systems, the answers can also come from a RAG endpoint or from an imported run file together with the contexts that were retrieved, so retrieval and grounding are measured separately from the final answer. Scoring is offline: the embedding model ships inside the app and every metric runs on your machine, except the four that ask a judge model. Only calls to a cloud provider need a connection and an API key.
+Project Harbor Benchmark lets a team evaluate different LLM and prompt approaches on the same dataset in the same way. For each question, the app calls your model through an OpenAI-compatible endpoint (for example `http://127.0.0.1:1234/v1/chat/completions`), or through the native Anthropic or Gemini API, compares the answer with the expected one, and scores it from 0 to 1 with any of 25 metrics. You can configure a test prompt (system prompt, user template with `{question}`, temperature and repeated runs), inspect token usage, and compare prompt variations side by side (A/B) directly inside the app. For RAG systems, the answers can also come from a RAG endpoint or from an imported run file together with the contexts that were retrieved, so retrieval and grounding are measured separately from the final answer. Scoring is offline: the embedding model ships inside the app and every metric runs on your machine, except the five that ask a judge model. Only calls to a cloud provider need a connection and an API key.
 
 ## Features
 
-- **21 metrics in three groups, all configurable.** Answer quality: Embedding similarity, Exact match, Token F1, Token recall, Contains answer, ROUGE-1, ROUGE-2, ROUGE-L, BLEU, chrF++, LLM judge and Answer relevancy. Retrieval: Hit rate@k, Context precision@k, Context recall@k, MRR, nDCG@k and Context relevance. Grounding: K-Precision, Context coverage and Faithfulness. Each one has its own parameters, and switching metric or parameters after a run re-scores the stored answers without calling the LLM again.
+- **25 metrics in four groups, all configurable.** Answer quality: Embedding similarity, Exact match, Token F1, Token recall, Contains answer, ROUGE-1, ROUGE-2, ROUGE-L, BLEU, chrF++, LLM judge and Answer relevancy. Retrieval: Hit rate@k, Context precision@k, Context recall@k, MRR, nDCG@k and Context relevance. Grounding: K-Precision, Context coverage and Faithfulness. Prompt & format: Format compliance, Constraint adherence, Output consistency and Instruction following. Each one has its own parameters, and switching metric or parameters after a run re-scores the stored answers without calling the LLM again.
+- **Prompt configuration & token telemetry.** Configure a prompt label, system prompt, user prompt template (`{question}`), temperature and runs per question (1–10) with live preview. The test prompt is isolated from judge metrics. Input/output token counts are captured automatically when providers return usage metadata.
+- **Run history & A/B comparison.** Every completed run is kept in session history, and exported JSON results can be imported as baselines. **Compare…** aligns Baseline (A) and Candidate (B) on the same metric, shows prompt diffs, score/latency/token deltas, filters (improved, regressed, tied), and exports the comparison as JSON or CSV.
 - **RAG evaluation.** Answers come from a model endpoint, a RAG endpoint that also returns the retrieved contexts, or an imported run file. Metrics that need contexts or relevance labels are disabled, with the reason, until the run has them.
 - **Info window.** Formulas, parameters with defaults and ranges, and the reference papers for every metric.
 - **"How it works" explorer (demo mode).** One animated scene per metric that shows, step by step, how an answer (and, for RAG metrics, its ranked contexts) becomes a score.
@@ -39,7 +41,7 @@ Project Harbor Benchmark lets a team evaluate different LLM approaches on the sa
 - **Run statistics.** Median, highest and lowest score, response times, empty answers and average answer length.
 - **JSON and CSV export** of every run, including the parameters used, the retrieved contexts and the offline retrieval and grounding scores next to the selected metric.
 - **Demo mode** that computes real scores with the real metrics on 12 sample questions, with no LLM and no dataset needed.
-- **Native desktop app** for Linux (`.AppImage`) and Windows, built with Qt.
+- **Native desktop app** for Linux (`.AppImage`), Windows (`.zip`) and macOS (`.app`), built with Qt.
 
 ## Quick start
 
@@ -97,14 +99,16 @@ Loading a new dataset clears the previous result. Changing the metric or its par
 | Area | What it does |
 |---|---|
 | **Dataset** | **Load dataset…** opens a JSON file; the name and question count appear below. |
-| **Metric** | Drop-down with the 21 metrics in three groups. Metrics whose data is missing are disabled, with the reason in the tooltip. Changing it re-scores the last run without calling the model. |
+| **Metric** | Drop-down with the 25 metrics in four groups. Metrics whose data is missing are disabled, with the reason in the tooltip. Changing it re-scores the last run without calling the model. |
 | **Answers from** | Model endpoint, RAG endpoint (URL, API key, answer and contexts fields) or Imported run (**Load run…**). Changing it clears the last result. |
+| **Prompt** | Summary of the active prompt and **Configure prompt…** to edit label, system prompt, user template (`{question}`), temperature and runs per question. |
 | **Model endpoint / Judge model** | URL, optional API key and optional model name. The provider is chosen from the URL. With a RAG endpoint or an imported run it becomes the optional judge model used by the judge metrics. |
 | **Parameters…** | Opens a dialog with the selected metric's parameters. See [Metric parameters](#metric-parameters). |
 | **Run benchmark / Stop run** | Starts the run, or cancels it (closing the window mid-run is safe). |
-| **Metrics panel** | Average, median, highest and lowest score, response times, empty answers and average answer length. Binary metrics show correct and incorrect counts instead. |
+| **Metrics panel** | Average, median, highest and lowest score, response times, empty answers, average answer length, plus token totals and runs per question when available. Binary metrics show correct and incorrect counts instead. |
 | **Score table** | One row per question: expected answer, LLM answer and a score bar. Runs with contexts add a **Contexts** column with the count; hover it to see ids, retrieval scores and text. |
 | **How it works** | Demo only. Opens the animated metric explorer. |
+| **Compare…** | Opens the A/B comparison window for session runs and imported JSON results. |
 | **Info** | Formulas, parameters and references for every metric. |
 | **Export…** / **Export chart…** | JSON or CSV of the run, and one overview PNG per metric category. |
 
@@ -158,6 +162,17 @@ For the LLM judge, **Set temperature** is off by default, which means the provid
 <br />
 
 In demo mode, **How it works** opens a window with one animated scene per metric. Pick a metric on the left and an example on the top right; the scene plays through numbered steps (for BLEU: precision per n-gram order, geometric mean, brevity penalty, final score) while the matching line of the formula is highlighted and the numbers are filled in. The scene follows the current **Parameters…** values, so changing the BLEU smoothing or the F1 beta changes what you see. Playback can be paused, restarted and stepped, at 0.5×, 1× or 2× speed. Set `HARBOR_REDUCE_MOTION=1` before starting the app to turn off all interface animations.
+
+## Prompt testing and A/B comparison
+
+Click **Configure prompt…** in the sidebar to test prompt variations against your dataset:
+
+- **Prompt label:** optional tag saved in session history, A/B comparison and JSON exports (for example `v1-concise` or `v2-json`).
+- **System prompt:** sent as a `system` message (OpenAI-compatible), `system` field (Anthropic), `systemInstruction` (Gemini) or `system_prompt` (custom RAG endpoints). Judge metrics are always isolated from the test prompt.
+- **User prompt template:** wraps each question using `{question}` (default: `{question}`). A live preview renders the first question of the loaded dataset.
+- **Temperature & runs per question:** optionally send a custom temperature and run each question 1–10 times to measure **Output consistency** and average scores across repeated attempts.
+
+Click **Compare…** in the header to open the **Compare runs (A/B)** window. Choose any two runs from the session history (or click **Import JSON…** to load an exported result as a baseline), pick any metric to score both runs on the same scale, inspect the prompt diff and score/latency/token deltas, filter by improved/regressed/tied questions, and export the comparison as JSON or CSV.
 
 ## Evaluating RAG systems
 
@@ -219,6 +234,10 @@ Every metric returns a score from 0 to 1 per question. Answer-quality metrics co
 | K-Precision | Share of answer tokens found in the contexts | The four normalization options; Contexts considered (**0** = all) |
 | Context coverage | Share of expected-answer tokens found in the contexts | Same as K-Precision |
 | Faithfulness | The judge splits the answer into statements and checks each against the contexts; supported / all | Maximum statements (**20**); Contexts considered (**0** = all); two prompt templates; temperature |
+| Format compliance | Structural validation (JSON, JSON with required keys, regex or Markdown list) | Format check (**valid JSON**, JSON keys, regex, Markdown list); Required JSON keys; Regex pattern; Strip code fences (**on**) |
+| Constraint adherence | Share of active deterministic prompt constraints satisfied | Minimum words (**0**); Maximum words (**0**); Maximum characters (**0**); Required terms; Forbidden terms; Case sensitive (**off**) |
+| Output consistency | Mean pairwise similarity across N ≥ 2 runs of the same prompt | Pairwise similarity (**Token F1**, Embedding similarity, Exact match) |
+| Instruction following | Judge grades each rubric criterion independently (DRFR); mean normalized score | Instruction criteria (one per line); Rating scale maximum (**1**, 1 to 10); Judge prompt; temperature |
 
 The judge metrics (LLM judge, Answer relevancy, Context relevance and Faithfulness) call the model endpoint, which is the evaluated model itself in **Model endpoint** mode and the optional judge model otherwise. They need a connection and are left out of the overview chart unless the run used them. Retrieval metrics need contexts and relevance labels, and grounding metrics need contexts; the overview chart and the export include them whenever the run has that data. Binary metrics (Exact match, Contains answer, Hit rate@k) show correct and incorrect counts instead of median, highest and lowest score.
 
@@ -250,6 +269,10 @@ Things to keep in mind when reading the scores:
 | MRR | Voorhees 1999, [The TREC-8 Question Answering Track Report](https://www.nist.gov/publications/trec-8-question-answering-track-report), TREC-8 |
 | nDCG@k | Järvelin & Kekäläinen 2002, [Cumulated gain-based evaluation of IR techniques](https://doi.org/10.1145/582415.582418), ACM TOIS 20(4) |
 | K-Precision, Context coverage | Adlakha et al. 2024 (above), K-Precision; Yu et al. 2024 (above) |
+| Format compliance | Tam et al. 2024, [Let Me Speak Freely?](https://arxiv.org/abs/2408.02442), EMNLP; Zhou et al. 2023, [IFEval](https://arxiv.org/abs/2311.07911) |
+| Constraint adherence | Zhou et al. 2023, [Instruction-Following Evaluation for Large Language Models (IFEval)](https://arxiv.org/abs/2311.07911) |
+| Output consistency | Wang et al. 2023, [Self-Consistency Improves Chain of Thought Reasoning in Language Models](https://arxiv.org/abs/2203.11171), ICLR |
+| Instruction following | Qin et al. 2024, [InFoBench: Evaluating Instruction Following Ability in Large Language Models](https://arxiv.org/abs/2401.03601), ACL |
 
 ## License
 
