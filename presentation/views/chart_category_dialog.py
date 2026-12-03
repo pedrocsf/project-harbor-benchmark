@@ -29,6 +29,7 @@ GROUP_DESCRIPTIONS = {
     MetricGroup.ANSWER: "How close the answer is to the expected one.",
     MetricGroup.RETRIEVAL: "Whether the search brought back the right contexts.",
     MetricGroup.GROUNDING: "Whether the answer is supported by the retrieved contexts.",
+    MetricGroup.PROMPT: "Whether the output follows format, constraints and prompt stability.",
 }
 
 UnavailableReason = Callable[[MetricGroup], str]

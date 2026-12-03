@@ -4,7 +4,9 @@ from pathlib import Path
 from PySide6.QtWidgets import QApplication
 
 from data.resource_locator import resolve_resource_path
+from data.repositories.file_comparison_repository import FileComparisonRepository
 from data.repositories.file_result_repository import FileResultRepository
+from data.repositories.json_exported_result_repository import JsonExportedResultRepository
 from data.scoring.sacrebleu_statistics_provider import SacrebleuStatisticsProvider
 from demo.demo_data import (
     DEMO_BADGE_TEXT,
@@ -12,6 +14,8 @@ from demo.demo_data import (
     DEMO_ENDPOINT,
     DEMO_ENTRIES,
 )
+from demo.demo_prompt_data import DEMO_INSTRUCTION_PASS_RATES, DEMO_PROMPT_ATTEMPTS, DEMO_TOKEN_USAGE
+from demo.demo_prompt_judge import DemoInstructionFollowingScoringMethod
 from demo.demo_question_repository import DemoQuestionRepository
 from demo.demo_rag_data import DEMO_RAG_ENDPOINT, DEMO_RAG_ENTRIES, DEMO_RUN_NAME
 from demo.demo_rag_judges import (
@@ -30,6 +34,9 @@ from data.scoring.chrf_scoring_method import ChrfScoringMethod
 from domain.scoring.contains_answer_scoring_method import ContainsAnswerScoringMethod
 from domain.scoring.embedding_scoring_method import EmbeddingScoringMethod
 from domain.scoring.exact_match_scoring_method import ExactMatchScoringMethod
+from domain.scoring.prompt.constraint_adherence_scoring_method import ConstraintAdherenceScoringMethod
+from domain.scoring.prompt.format_compliance_scoring_method import FormatComplianceScoringMethod
+from domain.scoring.prompt.output_consistency_scoring_method import OutputConsistencyScoringMethod
 from domain.scoring.rag.context_overlap_scoring_methods import (
     ContextCoverageScoringMethod,
     KPrecisionScoringMethod,
@@ -47,8 +54,12 @@ from domain.scoring.token_f1_scoring_method import TokenF1ScoringMethod
 from domain.scoring.token_recall_scoring_method import TokenRecallScoringMethod
 from domain.usecases.build_metric_overview import BuildMetricOverview
 from domain.usecases.build_metric_walkthrough import BuildMetricWalkthrough
+from domain.usecases.build_prompt_walkthrough import BuildPromptWalkthrough
+from domain.usecases.compare_runs import CompareRuns
+from domain.usecases.export_comparison import ExportComparison
 from domain.usecases.export_result import ExportResult
 from domain.usecases.build_rag_walkthrough import BuildRagWalkthrough
+from domain.usecases.load_exported_result import LoadExportedResult
 from domain.usecases.load_imported_run import LoadImportedRun
 from domain.usecases.load_questions import LoadQuestions
 from domain.usecases.prepare_scoring_methods import PrepareScoringMethods
@@ -77,7 +88,11 @@ def build_demo_text_encoder() -> DemoTextEncoder:
 
 def build_demo_methods(text_encoder: DemoTextEncoder | None = None) -> list[ScoringMethod]:
     encoder = text_encoder or build_demo_text_encoder()
-    return [*build_demo_answer_methods(encoder), *build_demo_rag_methods()]
+    return [
+        *build_demo_answer_methods(encoder),
+        *build_demo_rag_methods(),
+        *build_demo_prompt_methods(encoder),
+    ]
 
 
 def build_demo_answer_methods(text_encoder: DemoTextEncoder) -> list[ScoringMethod]:
@@ -116,6 +131,18 @@ def build_demo_rag_methods() -> list[ScoringMethod]:
     ]
 
 
+def build_demo_prompt_methods(text_encoder: DemoTextEncoder) -> list[ScoringMethod]:
+    pass_rates = {
+        entry.given_answer: DEMO_INSTRUCTION_PASS_RATES[entry.identifier] for entry in DEMO_ENTRIES
+    }
+    return [
+        FormatComplianceScoringMethod(),
+        ConstraintAdherenceScoringMethod(),
+        OutputConsistencyScoringMethod(text_encoder),
+        DemoInstructionFollowingScoringMethod(pass_rates),
+    ]
+
+
 def demo_answers() -> dict[str, str]:
     return {entry.identifier: entry.given_answer for entry in DEMO_ENTRIES}
 
@@ -126,12 +153,20 @@ def build_controllers(
     demo_methods = build_demo_methods(text_encoder)
     use_cases = EvaluationUseCases(
         load_questions=LoadQuestions(DemoQuestionRepository(DEMO_ENTRIES, DEMO_RAG_ENTRIES)),
-        run_evaluation=DemoRunEvaluation(DEMO_ENTRIES, rag_entries=DEMO_RAG_ENTRIES),
+        run_evaluation=DemoRunEvaluation(
+            DEMO_ENTRIES,
+            rag_entries=DEMO_RAG_ENTRIES,
+            prompt_attempts=DEMO_PROMPT_ATTEMPTS,
+            token_usages=DEMO_TOKEN_USAGE,
+        ),
         rescore_result=RescoreResult(),
         build_overview=BuildMetricOverview(),
         export_result=ExportResult(FileResultRepository(), demo_methods),
         load_imported_run=LoadImportedRun(DemoRunImportRepository(DEMO_ENTRIES, DEMO_RAG_ENTRIES)),
         score_imported_run=ScoreImportedRun(),
+        compare_runs=CompareRuns(),
+        load_exported_result=LoadExportedResult(JsonExportedResultRepository()),
+        export_comparison=ExportComparison(FileComparisonRepository()),
     )
     startup_controller = StartupController(PrepareScoringMethods(demo_methods))
     return startup_controller, EvaluationController(use_cases, demo_methods)
@@ -148,6 +183,7 @@ def build_explorer_examples() -> list[ExplorerExample]:
             contexts=DEMO_RAG_ENTRIES[entry.identifier].contexts,
             relevant_context_ids=DEMO_RAG_ENTRIES[entry.identifier].relevant_context_ids,
             relevant_passages=DEMO_RAG_ENTRIES[entry.identifier].relevant_passages,
+            attempt_answers=DEMO_PROMPT_ATTEMPTS[entry.identifier],
         )
         for entry in DEMO_ENTRIES
     ]
@@ -163,6 +199,7 @@ def build_metric_explorer_controller(
         scene_registry.step_durations,
         motion_enabled(),
         build_rag_walkthrough=BuildRagWalkthrough(),
+        build_prompt_walkthrough=BuildPromptWalkthrough(),
     )
     evaluation_controller.parameters_changed.connect(controller.refresh_parameters)
     return controller

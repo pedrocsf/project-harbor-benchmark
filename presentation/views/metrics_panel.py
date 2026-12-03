@@ -16,6 +16,8 @@ SCORE_FORMAT = "{:.3f}"
 PERCENTAGE_FORMAT = "{:.1%}"
 SECONDS_FORMAT = "{:.2f} s"
 LENGTH_FORMAT = "{:.0f} chars"
+TOKEN_COUNT_FORMAT = "{:,}"
+AVERAGE_TOKENS_FORMAT = "{:.0f} tok"
 
 COMMON_CARD_KEYS = (
     "empty_answers",
@@ -44,16 +46,31 @@ def _captions(header: str, score_kind: ScoreKind = ScoreKind.CONTINUOUS) -> dict
         "slowest_response": "Slowest response",
         "total_response": "Total LLM time",
         "average_length": "Avg answer length",
+        "input_tokens": "Input tokens",
+        "output_tokens": "Output tokens",
+        "average_tokens": "Avg tokens / Q",
+        "runs_per_question": "Runs / question",
     }
 
 
-def _card_order(score_kind: ScoreKind, has_corpus_score: bool) -> list[str]:
+def _card_order(
+    score_kind: ScoreKind,
+    has_corpus_score: bool,
+    has_tokens: bool = False,
+    has_multiple_runs: bool = False,
+) -> list[str]:
     if score_kind is ScoreKind.BINARY:
-        return ["average", "question_count", "correct", "incorrect", *COMMON_CARD_KEYS]
-    leading_keys = ["average", "question_count", "median", "highest", "lowest"]
-    if has_corpus_score:
-        leading_keys.append("corpus")
-    return [*leading_keys, *COMMON_CARD_KEYS]
+        keys = ["average", "question_count", "correct", "incorrect", *COMMON_CARD_KEYS]
+    else:
+        leading_keys = ["average", "question_count", "median", "highest", "lowest"]
+        if has_corpus_score:
+            leading_keys.append("corpus")
+        keys = [*leading_keys, *COMMON_CARD_KEYS]
+    if has_tokens:
+        keys.extend(["input_tokens", "output_tokens", "average_tokens"])
+    if has_multiple_runs:
+        keys.append("runs_per_question")
+    return keys
 
 
 def _format_scored_entry(entry: QuestionScore) -> str:
@@ -80,6 +97,20 @@ def _format_values(metrics: EvaluationMetrics, average_score: float, score_kind:
         "slowest_response": SECONDS_FORMAT.format(metrics.slowest_response_seconds),
         "total_response": SECONDS_FORMAT.format(metrics.total_response_seconds),
         "average_length": LENGTH_FORMAT.format(metrics.average_answer_length),
+        "input_tokens": (
+            EMPTY_VALUE if metrics.total_input_tokens is None else TOKEN_COUNT_FORMAT.format(metrics.total_input_tokens)
+        ),
+        "output_tokens": (
+            EMPTY_VALUE
+            if metrics.total_output_tokens is None
+            else TOKEN_COUNT_FORMAT.format(metrics.total_output_tokens)
+        ),
+        "average_tokens": (
+            EMPTY_VALUE
+            if metrics.average_total_tokens is None
+            else AVERAGE_TOKENS_FORMAT.format(metrics.average_total_tokens)
+        ),
+        "runs_per_question": str(metrics.runs_per_question),
     }
     if metrics.corpus_score is not None:
         values["corpus"] = SCORE_FORMAT.format(metrics.corpus_score)
@@ -102,7 +133,13 @@ class MetricsPanel(QWidget):
         self.clear()
 
     def show_metrics(self, metrics: EvaluationMetrics, method: ScoringMethod, average_score: float) -> None:
-        order = _card_order(method.score_kind, metrics.corpus_score is not None)
+        has_tokens = metrics.total_input_tokens is not None or metrics.total_output_tokens is not None
+        order = _card_order(
+            method.score_kind,
+            metrics.corpus_score is not None,
+            has_tokens=has_tokens,
+            has_multiple_runs=metrics.runs_per_question > 1,
+        )
         self._arrange(order, _captions(method.column_header, method.score_kind))
         for key, text in _format_values(metrics, average_score, method.score_kind).items():
             self._value_labels[key].setText(text)

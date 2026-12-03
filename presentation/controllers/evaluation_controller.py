@@ -9,13 +9,15 @@ from domain.entities.evaluation_request import EvaluationRequest
 from domain.entities.evaluation_result import EvaluationResult
 from domain.entities.imported_run import ImportedRun
 from domain.entities.language_model_settings import LanguageModelSettings
+from domain.entities.prompt_settings import PromptSettings
 from domain.entities.question import Question
 from domain.entities.rag_endpoint_settings import (
     DEFAULT_ANSWER_FIELD,
     DEFAULT_CONTEXTS_FIELD,
     RagEndpointSettings,
 )
-from domain.errors import DomainError, EvaluationCancelledError
+from domain.entities.run_history import RunComparison, RunRecord
+from domain.errors import ComparisonError, DomainError, EvaluationCancelledError, InvalidPromptTemplateError
 from domain.scoring.metric_parameters import InvalidParameterError, ParameterValues
 from domain.scoring.sample_requirements import (
     REQUIREMENT_DESCRIPTIONS,
@@ -26,7 +28,10 @@ from domain.scoring.sample_requirements import (
 )
 from domain.scoring.scoring_method import ScoringMethod
 from domain.usecases.build_metric_overview import BuildMetricOverview
+from domain.usecases.compare_runs import CompareRuns
+from domain.usecases.export_comparison import ExportComparison
 from domain.usecases.export_result import ExportResult
+from domain.usecases.load_exported_result import LoadExportedResult
 from domain.usecases.load_imported_run import LoadImportedRun
 from domain.usecases.load_questions import LoadQuestions
 from domain.usecases.progress import CancellationCheck, ProgressListener
@@ -42,6 +47,9 @@ MISSING_DATASET_MESSAGE = "Load a dataset first."
 JUDGE_REQUIRED_MESSAGE = "{name} uses a judge model. Fill in the judge model URL."
 UNAVAILABLE_METRIC_MESSAGE = "{name} is not available. {reason}"
 IMPORT_NOT_SUPPORTED_MESSAGE = "This build cannot import runs."
+HISTORY_IMPORT_NOT_SUPPORTED_MESSAGE = "This build cannot import exported results for comparison."
+COMPARISON_EXPORT_NOT_SUPPORTED_MESSAGE = "This build cannot export comparisons."
+UNKNOWN_RUN_MESSAGE = "Could not find the selected run in history."
 NO_OFFLINE_METRICS_MESSAGE = "This category only has metrics that call the judge model."
 RUNNING_STATUS = "Running…"
 SCORING_STATUS = "Scoring…"
@@ -61,6 +69,9 @@ class EvaluationUseCases:
     export_result: ExportResult
     load_imported_run: LoadImportedRun | None = None
     score_imported_run: ScoreImportedRun | None = None
+    compare_runs: CompareRuns | None = None
+    load_exported_result: LoadExportedResult | None = None
+    export_comparison: ExportComparison | None = None
 
 
 class BackgroundWorker(QThread):
@@ -107,6 +118,9 @@ class EvaluationController(QObject):
     run_import_loaded = Signal(str, int, bool)
     run_import_failed = Signal(str)
     availability_changed = Signal()
+    prompt_changed = Signal(object)
+    prompt_failed = Signal(str)
+    history_changed = Signal()
 
     def __init__(self, use_cases: EvaluationUseCases, scoring_methods: Sequence[ScoringMethod]):
         super().__init__()
@@ -120,6 +134,10 @@ class EvaluationController(QObject):
         self._parameter_snapshot: tuple[ScoringMethod, dict] | None = None
         self._answer_source = AnswerSource.MODEL_ENDPOINT
         self._imported_run: ImportedRun | None = None
+        self._prompt_settings = PromptSettings()
+        self._run_history: list[RunRecord] = []
+        self._run_counter = 0
+        self._pending_source_description = ""
 
     @property
     def scoring_methods(self) -> list[ScoringMethod]:
@@ -146,10 +164,72 @@ class EvaluationController(QObject):
         return self._use_cases.load_imported_run is not None and self._use_cases.score_imported_run is not None
 
     @property
+    def prompt_settings(self) -> PromptSettings:
+        return self._prompt_settings
+
+    @property
+    def run_history(self) -> list[RunRecord]:
+        return list(self._run_history)
+
+    @property
+    def supports_history_import(self) -> bool:
+        return self._use_cases.load_exported_result is not None
+
+    @property
+    def supports_comparison_export(self) -> bool:
+        return self._use_cases.export_comparison is not None
+
+    @property
     def available_requirements(self) -> frozenset[SampleRequirement]:
         if self._last_result is not None:
-            return available_requirements(self._questions, self._last_result.has_contexts)
+            return available_requirements(
+                self._questions, self._last_result.has_contexts, self._last_result.has_multiple_runs
+            )
         return self._planned_requirements()
+
+    def update_prompt_settings(self, prompt_settings: PromptSettings) -> None:
+        if self._worker is not None:
+            return
+        self._prompt_settings = prompt_settings
+        self.prompt_changed.emit(prompt_settings)
+        self.availability_changed.emit()
+
+    def reset_prompt_settings(self) -> None:
+        self.update_prompt_settings(PromptSettings())
+
+    def import_history_result(self, source: Path) -> RunRecord:
+        if self._use_cases.load_exported_result is None:
+            raise DomainError(HISTORY_IMPORT_NOT_SUPPORTED_MESSAGE)
+        record = self._use_cases.load_exported_result.execute(source, self._scoring_methods)
+        self._run_counter += 1
+        unique_record = RunRecord(
+            identifier=f"imported-{self._run_counter}",
+            label=record.label,
+            result=record.result,
+            source_description=record.source_description,
+        )
+        self._run_history.append(unique_record)
+        self.history_changed.emit()
+        return unique_record
+
+    def compare_runs(
+        self, baseline_id: str, candidate_id: str, method_identifier: str | None = None
+    ) -> RunComparison:
+        baseline = self._find_run_record(baseline_id)
+        candidate = self._find_run_record(candidate_id)
+        if baseline is None or candidate is None:
+            raise ComparisonError(UNKNOWN_RUN_MESSAGE)
+        method = self.method_by_identifier(method_identifier) if method_identifier else None
+        comparator = self._use_cases.compare_runs or CompareRuns()
+        return comparator.execute(baseline, candidate, method)
+
+    def export_comparison(self, comparison: RunComparison, destination: Path) -> None:
+        if self._use_cases.export_comparison is None:
+            raise DomainError(COMPARISON_EXPORT_NOT_SUPPORTED_MESSAGE)
+        self._use_cases.export_comparison.execute(comparison, destination)
+
+    def _find_run_record(self, identifier: str) -> RunRecord | None:
+        return next((record for record in self._run_history if record.identifier == identifier), None)
 
     def missing_requirements_for(self, method: ScoringMethod) -> tuple[SampleRequirement, ...]:
         return missing_requirements(method.requirements, self.available_requirements)
@@ -215,14 +295,18 @@ class EvaluationController(QObject):
     ) -> None:
         if self._worker is not None:
             return
-        problem = self._find_start_problem(EndpointInput(endpoint_url, api_key, model_name), rag_input)
+        model_input = EndpointInput(endpoint_url, api_key, model_name)
+        problem = self._find_start_problem(model_input, rag_input)
         if problem is not None:
             self.failed.emit(problem)
             return
-        settings = self._model_settings(EndpointInput(endpoint_url, api_key, model_name))
+        active_prompt = self._active_prompt_for_run()
+        settings = self._model_settings(model_input, active_prompt)
+        judge_settings = settings.without_prompt() if settings is not None else None
         for scoring_method in self._scoring_methods:
-            scoring_method.configure(settings)
-        task, status_text = self._build_run_task(settings, rag_input)
+            scoring_method.configure(judge_settings)
+        self._pending_source_description = self._describe_source(model_input, rag_input)
+        task, status_text = self._build_run_task(settings, rag_input, active_prompt)
         self._last_result = None
         self._is_rescoring = False
         self._launch_worker(
@@ -258,17 +342,35 @@ class EvaluationController(QObject):
             return MISSING_IMPORTED_RUN_MESSAGE
         return None
 
-    def _model_settings(self, model_input: EndpointInput) -> LanguageModelSettings | None:
+    def _active_prompt_for_run(self) -> PromptSettings | None:
+        if self._answer_source is AnswerSource.IMPORTED_RUN:
+            return None
+        return None if self._prompt_settings.is_default else self._prompt_settings
+
+    def _describe_source(self, model_input: EndpointInput, rag_input: RagEndpointInput | None) -> str:
+        if self._answer_source is AnswerSource.IMPORTED_RUN and self._imported_run is not None:
+            return self._imported_run.source_name
+        if self._answer_source is AnswerSource.RAG_ENDPOINT and rag_input is not None:
+            return rag_input.url.strip()
+        return model_input.model_name.strip() or model_input.url.strip()
+
+    def _model_settings(
+        self, model_input: EndpointInput, prompt: PromptSettings | None = None
+    ) -> LanguageModelSettings | None:
         if not model_input.url.strip():
             return None
         return LanguageModelSettings(
             endpoint_url=model_input.url.strip(),
             api_key=model_input.api_key.strip() or None,
             model_name=model_input.model_name.strip() or None,
+            prompt=prompt if self._answer_source is AnswerSource.MODEL_ENDPOINT else None,
         )
 
     def _build_run_task(
-        self, settings: LanguageModelSettings | None, rag_input: RagEndpointInput | None
+        self,
+        settings: LanguageModelSettings | None,
+        rag_input: RagEndpointInput | None,
+        prompt: PromptSettings | None = None,
     ) -> tuple[BackgroundTask, str]:
         questions = tuple(self._questions)
         method = self._selected_method
@@ -279,7 +381,9 @@ class EvaluationController(QObject):
                 lambda on_progress, is_cancelled: score_imported_run.execute(request, on_progress, is_cancelled),
                 SCORING_STATUS,
             )
-        rag_settings = self._rag_settings(rag_input) if self._answer_source is AnswerSource.RAG_ENDPOINT else None
+        rag_settings = (
+            self._rag_settings(rag_input, prompt) if self._answer_source is AnswerSource.RAG_ENDPOINT else None
+        )
         request = EvaluationRequest(settings, questions, method, rag_settings)
         run_evaluation = self._use_cases.run_evaluation
         return (
@@ -287,16 +391,19 @@ class EvaluationController(QObject):
             RUNNING_STATUS,
         )
 
-    def _rag_settings(self, rag_input: RagEndpointInput) -> RagEndpointSettings:
+    def _rag_settings(self, rag_input: RagEndpointInput, prompt: PromptSettings | None = None) -> RagEndpointSettings:
         return RagEndpointSettings(
             endpoint_url=rag_input.url.strip(),
             api_key=rag_input.api_key.strip() or None,
             answer_field=rag_input.answer_field.strip() or DEFAULT_ANSWER_FIELD,
             contexts_field=rag_input.contexts_field.strip() or DEFAULT_CONTEXTS_FIELD,
+            prompt=prompt,
         )
 
     def _planned_requirements(self) -> frozenset[SampleRequirement]:
-        return available_requirements(self._questions, self._planned_contexts())
+        return available_requirements(
+            self._questions, self._planned_contexts(), self._planned_multiple_runs()
+        )
 
     def _planned_contexts(self) -> bool:
         if self._answer_source is AnswerSource.RAG_ENDPOINT:
@@ -304,6 +411,11 @@ class EvaluationController(QObject):
         if self._answer_source is AnswerSource.IMPORTED_RUN:
             return self._imported_run is not None and self._imported_run.has_contexts
         return False
+
+    def _planned_multiple_runs(self) -> bool:
+        if self._answer_source is AnswerSource.IMPORTED_RUN:
+            return self._imported_run is not None and self._imported_run.has_multiple_runs
+        return self._prompt_settings.runs_per_question > 1
 
     def cancel_evaluation(self) -> None:
         if self._worker is not None:
@@ -408,10 +520,33 @@ class EvaluationController(QObject):
         worker.start()
 
     def _handle_completed(self, result: EvaluationResult) -> None:
+        was_rescoring = self._is_rescoring
         self._last_result = result
         self._is_rescoring = False
         self._parameter_snapshot = None
+        self._record_history(result, was_rescoring)
         self.completed.emit(result)
+
+    def _record_history(self, result: EvaluationResult, was_rescoring: bool) -> None:
+        if was_rescoring and self._run_history:
+            latest = self._run_history[-1]
+            self._run_history[-1] = RunRecord(
+                latest.identifier, latest.label, result, latest.source_description
+            )
+            self.history_changed.emit()
+            return
+        self._run_counter += 1
+        prompt_label = result.prompt.label.strip() if result.prompt is not None else ""
+        label = prompt_label or f"Run #{self._run_counter}"
+        self._run_history.append(
+            RunRecord(
+                identifier=f"run-{self._run_counter}",
+                label=label,
+                result=result,
+                source_description=self._pending_source_description,
+            )
+        )
+        self.history_changed.emit()
 
     def _handle_failed(self, message: str) -> None:
         self._restore_parameter_snapshot()

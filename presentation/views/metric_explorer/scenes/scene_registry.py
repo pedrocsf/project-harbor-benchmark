@@ -7,6 +7,12 @@ from presentation.views.metric_explorer.scenes.contains_answer_scene import Cont
 from presentation.views.metric_explorer.scenes.embedding_scene import EmbeddingScene
 from presentation.views.metric_explorer.scenes.exact_match_scene import ExactMatchScene
 from presentation.views.metric_explorer.scenes.llm_judge_scene import LlmJudgeScene
+from presentation.views.metric_explorer.scenes.prompt_scenes import (
+    ConstraintAdherenceScene,
+    FormatComplianceScene,
+    InstructionFollowingScene,
+    OutputConsistencyScene,
+)
 from presentation.views.metric_explorer.scenes.rag_judge_scenes import (
     AnswerRelevancyScene,
     ContextRelevanceScene,
@@ -63,5 +69,9 @@ def build_scene_registry() -> SceneRegistry:
             ContextRelevanceScene(),
             *(ContextSupportScene(identifier) for identifier in CONTEXT_SUPPORT_SCENE_IDENTIFIERS),
             FaithfulnessScene(),
+            FormatComplianceScene(),
+            ConstraintAdherenceScene(),
+            OutputConsistencyScene(),
+            InstructionFollowingScene(),
         )
     )

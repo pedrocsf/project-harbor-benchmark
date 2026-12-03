@@ -473,4 +473,69 @@ METRIC_INFOS = (
             ),
         ),
     ),
+    MetricInfo(
+        identifier='format_compliance',
+        name='Format compliance',
+        formula='score = passed format checks / total format checks (0 or 1 for JSON/regex)',
+        explanation=(
+            'Prompt structure metric: checks whether the output obeys an explicit structural format—valid JSON, a JSON object containing required keys, a regular expression or a Markdown list. Optionally strips outer Markdown code fences before checking. Runs offline without a reference answer.'
+        ),
+        papers=(
+            PaperReference(
+                'Tam et al. (2024). Let Me Speak Freely? A Study on the Impact of Format Restrictions on Performance of Large Language Models. EMNLP.',
+                'https://arxiv.org/abs/2408.02442',
+                'Studies format compliance (JSON, XML, YAML) and the trade-off between strict format constraints and reasoning accuracy.',
+            ),
+            PaperReference(
+                'Zhou et al. (2023). Instruction-Following Evaluation for Large Language Models (IFEval).',
+                'https://arxiv.org/abs/2311.07911',
+                'Defines programmatic, verifiable checks for formatting instructions such as JSON and structured lists.',
+            ),
+        ),
+    ),
+    MetricInfo(
+        identifier='constraint_adherence',
+        name='Constraint adherence',
+        formula='score = |satisfied prompt constraints| / |active constraints|',
+        explanation=(
+            'Prompt rule metric: checks deterministic constraints you configure in Parameters—minimum/maximum word count, maximum characters, required terms and forbidden terms. Every active constraint has equal weight, giving an objective adherence ratio from 0 to 1.'
+        ),
+        papers=(
+            PaperReference(
+                'Zhou et al. (2023). Instruction-Following Evaluation for Large Language Models (IFEval).',
+                'https://arxiv.org/abs/2311.07911',
+                'Introduces verifiable instruction-level accuracy over length, keyword inclusion and forbidden-word constraints.',
+            ),
+        ),
+    ),
+    MetricInfo(
+        identifier='output_consistency',
+        name='Output consistency',
+        formula='score = mean_{i < j} similarity(run_i, run_j)  over N >= 2 runs',
+        explanation=(
+            'Prompt stability metric: runs the same prompt multiple times per question (configure Runs per question > 1 in Configure prompt…) and averages the pairwise similarity across all run pairs using Token F1, Embedding similarity or Exact match. Highlights prompts that produce erratic outputs.'
+        ),
+        papers=(
+            PaperReference(
+                'Wang et al. (2023). Self-Consistency Improves Chain of Thought Reasoning in Language Models. ICLR.',
+                'https://arxiv.org/abs/2203.11171',
+                'Measures agreement across multiple sampled generations for the same prompt.',
+            ),
+        ),
+    ),
+    MetricInfo(
+        identifier='instruction_following',
+        name='Instruction following',
+        formula='score = mean_c rating(question, answer, criterion_c) / N,  rating in 0..N',
+        explanation=(
+            'Rubric-based prompt metric with a judge: grades the answer independently against each instruction criterion (one per line in Parameters) and averages the normalized scores, following the Decomposed Requirements Following Ratio (DRFR). Costs one judge call per criterion and inherits the judge model biases.'
+        ),
+        papers=(
+            PaperReference(
+                'Qin et al. (2024). InFoBench: Evaluating Instruction Following Ability in Large Language Models. ACL.',
+                'https://arxiv.org/abs/2401.03601',
+                'Proposes DRFR, decomposing complex prompt instructions into atomic rubric criteria graded by an LLM judge.',
+            ),
+        ),
+    ),
 )

@@ -53,6 +53,8 @@ from presentation.views.metric_parameters_dialog import MetricParametersDialog
 from presentation.views.metrics_panel import MetricsPanel
 from presentation.views.chart_category_dialog import ChartCategoryDialog
 from presentation.views.overview_chart import render_overview_chart
+from presentation.views.prompt_config_dialog import PromptConfigDialog, summarize_prompt
+from presentation.views.run_comparison_dialog import RunComparisonDialog
 from presentation.views.score_bar_delegate import SCORE_FRACTION_ROLE, ScoreBarDelegate
 from presentation.views.spinner_indicator import SpinnerIndicator
 from presentation.views.theme import MAIN_WINDOW_STYLE
@@ -127,6 +129,10 @@ CHART_FILTER = "PNG image (*.png)"
 CHART_SUFFIX = ".png"
 DEFAULT_CHART_NAME_TEMPLATE = "overview-{group}.png"
 EXPLORER_BUTTON_TEXT = "How it works"
+PROMPT_SECTION_TITLE = "Prompt"
+PROMPT_BUTTON_TEXT = "Configure prompt…"
+COMPARE_BUTTON_TEXT = "Compare…"
+COMPARE_BUTTON_COUNT_TEMPLATE = "Compare ({count})…"
 
 
 @dataclass(frozen=True)
@@ -152,6 +158,8 @@ class MainWindow(QMainWindow):
         self._info_dialog: InfoDialog | None = None
         self._metric_explorer: QWidget | None = None
         self._parameters_dialog: MetricParametersDialog | None = None
+        self._prompt_dialog: PromptConfigDialog | None = None
+        self._comparison_dialog: RunComparisonDialog | None = None
         self._explorer_button: QPushButton | None = None
         self._build_interface()
         self._connect_controller()
@@ -183,6 +191,9 @@ class MainWindow(QMainWindow):
         subtitle_label.setObjectName("brandSubtitle")
         self._info_button = QPushButton("Info")
         self._info_button.clicked.connect(self._on_info_clicked)
+        self._compare_button = QPushButton(COMPARE_BUTTON_TEXT)
+        self._compare_button.setObjectName("compareButton")
+        self._compare_button.clicked.connect(self._on_compare_clicked)
         self._export_button = QPushButton("Export…")
         self._chart_button = QPushButton("Export chart…")
         self._export_button.clicked.connect(self._on_export_clicked)
@@ -202,6 +213,7 @@ class MainWindow(QMainWindow):
             self._explorer_button = QPushButton(EXPLORER_BUTTON_TEXT)
             self._explorer_button.clicked.connect(self._on_explorer_clicked)
             layout.addWidget(self._explorer_button)
+        layout.addWidget(self._compare_button)
         layout.addWidget(self._info_button)
         layout.addWidget(self._chart_button)
         layout.addWidget(self._export_button)
@@ -218,6 +230,7 @@ class MainWindow(QMainWindow):
         form_layout.addLayout(self._build_dataset_section())
         form_layout.addLayout(self._build_metric_section())
         form_layout.addLayout(self._build_answer_source_section())
+        form_layout.addLayout(self._build_prompt_section())
         form_layout.addLayout(self._build_endpoint_section())
         form_layout.addStretch(1)
         form = QWidget()
@@ -289,6 +302,52 @@ class MainWindow(QMainWindow):
         section.addWidget(self._build_section_title("Answers from"))
         section.addWidget(self._source_panel)
         return section
+
+    def _build_prompt_section(self) -> QVBoxLayout:
+        self._prompt_title_label = QLabel()
+        self._prompt_title_label.setObjectName("datasetName")
+        self._prompt_detail_label = QLabel()
+        self._prompt_detail_label.setObjectName("datasetCount")
+        self._prompt_detail_label.setWordWrap(True)
+        card_layout = QVBoxLayout()
+        card_layout.setContentsMargins(12, 10, 12, 10)
+        card_layout.setSpacing(2)
+        card_layout.addWidget(self._prompt_title_label)
+        card_layout.addWidget(self._prompt_detail_label)
+        self._prompt_card = QFrame()
+        self._prompt_card.setObjectName("datasetCard")
+        self._prompt_card.setLayout(card_layout)
+        self._prompt_button = QPushButton(PROMPT_BUTTON_TEXT)
+        self._prompt_button.setObjectName("configurePromptButton")
+        self._prompt_button.clicked.connect(self._on_prompt_clicked)
+        section = QVBoxLayout()
+        section.setSpacing(SECTION_SPACING)
+        section.addWidget(self._build_section_title(PROMPT_SECTION_TITLE))
+        section.addWidget(self._prompt_card)
+        section.addWidget(self._prompt_button)
+        self._refresh_prompt_summary()
+        return section
+
+    def _refresh_prompt_summary(self) -> None:
+        title, detail = summarize_prompt(self._controller.prompt_settings)
+        self._prompt_title_label.setText(title)
+        self._prompt_detail_label.setText(detail)
+        self._prompt_card.setProperty("empty", self._controller.prompt_settings.is_default)
+        self._prompt_card.style().unpolish(self._prompt_card)
+        self._prompt_card.style().polish(self._prompt_card)
+
+    def _on_prompt_clicked(self) -> None:
+        sample_question = self._controller.questions[0].text if self._controller.questions else ""
+        dialog = PromptConfigDialog(self._controller.prompt_settings, sample_question)
+        self._prompt_dialog = dialog
+        self._center_dialog(dialog)
+        dialog.applied.connect(self._controller.update_prompt_settings)
+        dialog.finished.connect(lambda _: self._release_prompt_dialog(dialog))
+        dialog.show()
+
+    def _release_prompt_dialog(self, dialog: PromptConfigDialog) -> None:
+        dialog.deleteLater()
+        self._prompt_dialog = None
 
     def _build_endpoint_section(self) -> QVBoxLayout:
         self._endpoint_input = QLineEdit(self._options.initial_endpoint)
@@ -397,7 +456,13 @@ class MainWindow(QMainWindow):
         dialog.move(frame.topLeft())
 
     def closeEvent(self, event) -> None:
-        for window in (self._info_dialog, self._metric_explorer, self._parameters_dialog):
+        for window in (
+            self._info_dialog,
+            self._metric_explorer,
+            self._parameters_dialog,
+            self._prompt_dialog,
+            self._comparison_dialog,
+        ):
             if window is not None:
                 window.close()
         super().closeEvent(event)
@@ -543,6 +608,8 @@ class MainWindow(QMainWindow):
         self._controller.parameters_changed.connect(self._refresh_parameters_controls)
         self._controller.parameters_changed.connect(self._refresh_judge_calls_hint)
         self._controller.availability_changed.connect(self._refresh_metric_availability)
+        self._controller.prompt_changed.connect(lambda _: self._refresh_prompt_summary())
+        self._controller.history_changed.connect(self._refresh_compare_button)
         self._controller.run_import_loaded.connect(self._show_run_import_loaded)
         self._controller.run_import_failed.connect(self._show_run_import_failure)
 
@@ -588,6 +655,9 @@ class MainWindow(QMainWindow):
         self._endpoint_title.setText((MODEL_SECTION_TITLE if is_model_source else JUDGE_SECTION_TITLE).upper())
         self._judge_hint.setVisible(not is_model_source)
         self._endpoint_input.setPlaceholderText(ENDPOINT_PLACEHOLDER if is_model_source else OPTIONAL_JUDGE_URL_PLACEHOLDER)
+        self._prompt_button.setEnabled(
+            bool(self._controller.questions) and source is not AnswerSource.IMPORTED_RUN
+        )
         self._discard_results()
 
     def _discard_results(self) -> None:
@@ -628,6 +698,19 @@ class MainWindow(QMainWindow):
         self._info_dialog.show()
         self._info_dialog.raise_()
         self._info_dialog.activateWindow()
+
+    def _on_compare_clicked(self) -> None:
+        if self._comparison_dialog is None:
+            self._comparison_dialog = RunComparisonDialog(self._controller)
+        self._comparison_dialog.refresh_history()
+        self._comparison_dialog.show()
+        self._comparison_dialog.raise_()
+        self._comparison_dialog.activateWindow()
+
+    def _refresh_compare_button(self) -> None:
+        count = len(self._controller.run_history)
+        text = COMPARE_BUTTON_COUNT_TEMPLATE.format(count=count) if count >= 2 else COMPARE_BUTTON_TEXT
+        self._compare_button.setText(text)
 
     def _on_explorer_clicked(self) -> None:
         if self._options.metric_explorer_factory is None:
@@ -800,6 +883,9 @@ class MainWindow(QMainWindow):
 
     def _set_configuration_enabled(self, is_enabled: bool) -> None:
         self._source_panel.set_inputs_enabled(is_enabled)
+        self._prompt_button.setEnabled(
+            is_enabled and self._controller.answer_source is not AnswerSource.IMPORTED_RUN
+        )
         configuration_widgets = (
             self._endpoint_input,
             self._api_key_input,

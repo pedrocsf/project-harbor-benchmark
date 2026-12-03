@@ -132,7 +132,8 @@ def test_demo_overview_includes_every_metric_after_a_rag_run():
 
     overview = BuildMetricOverview().execute(rag_result(), methods)
 
-    assert [entry.method.identifier for entry in overview.entries] == [method.identifier for method in methods]
+    expected = [method.identifier for method in methods if method.identifier != "output_consistency"]
+    assert [entry.method.identifier for entry in overview.entries] == expected
 
 
 def test_overview_by_group_keeps_only_the_metrics_of_that_group():
@@ -149,7 +150,7 @@ def test_overview_by_group_keeps_only_the_metrics_of_that_group():
 def test_available_groups_of_a_rag_run_with_labels_cover_the_three_categories():
     groups = BuildMetricOverview().available_groups(rag_result(), build_demo_methods())
 
-    assert groups == (MetricGroup.ANSWER, MetricGroup.RETRIEVAL, MetricGroup.GROUNDING)
+    assert groups == (MetricGroup.ANSWER, MetricGroup.RETRIEVAL, MetricGroup.GROUNDING, MetricGroup.PROMPT)
 
 
 def test_available_groups_of_a_run_without_contexts_has_only_the_answer_category():
@@ -160,7 +161,7 @@ def test_available_groups_of_a_run_without_contexts_has_only_the_answer_category
 
     groups = BuildMetricOverview().available_groups(result, build_demo_methods())
 
-    assert groups == (MetricGroup.ANSWER,)
+    assert groups == (MetricGroup.ANSWER, MetricGroup.PROMPT)
 
 
 def explorer_examples():

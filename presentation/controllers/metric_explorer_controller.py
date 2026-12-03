@@ -10,6 +10,7 @@ from domain.explanations.metric_walkthrough import MetricWalkthrough
 from domain.explanations.timeline import TimelinePosition, position_at, step_start_seconds, total_cycle_seconds
 from domain.scoring.scoring_method import ScoreKind, ScoringMethod
 from domain.usecases.build_metric_walkthrough import BuildMetricWalkthrough, WalkthroughRequest
+from domain.usecases.build_prompt_walkthrough import BuildPromptWalkthrough
 from domain.usecases.build_rag_walkthrough import BuildRagWalkthrough
 
 PLAYBACK_SPEEDS = (0.5, 1.0, 2.0)
@@ -43,6 +44,7 @@ class ExplorerExample:
     contexts: tuple[RetrievedContext, ...] | None = None
     relevant_context_ids: tuple[str, ...] = ()
     relevant_passages: tuple[str, ...] = ()
+    attempt_answers: tuple[str, ...] | None = None
 
     def to_sample(self) -> EvaluationSample:
         question = Question(
@@ -52,7 +54,7 @@ class ExplorerExample:
             self.relevant_context_ids,
             self.relevant_passages,
         )
-        return EvaluationSample(question, self.given_answer, self.contexts)
+        return EvaluationSample(question, self.given_answer, self.contexts, self.attempt_answers)
 
 
 class MetricExplorerController(QObject):
@@ -70,6 +72,7 @@ class MetricExplorerController(QObject):
         step_durations: Callable[[str], Sequence[float]],
         motion_enabled: bool = True,
         build_rag_walkthrough: BuildRagWalkthrough | None = None,
+        build_prompt_walkthrough: BuildPromptWalkthrough | None = None,
     ):
         super().__init__()
         if not scoring_methods:
@@ -83,6 +86,7 @@ class MetricExplorerController(QObject):
         self._examples = tuple(examples)
         self._build_walkthrough = build_walkthrough
         self._build_rag_walkthrough = build_rag_walkthrough
+        self._build_prompt_walkthrough = build_prompt_walkthrough
         self._step_durations = step_durations
         self._motion_enabled = motion_enabled
         self._metric_index = 0
@@ -227,6 +231,8 @@ class MetricExplorerController(QObject):
         method = self._scoring_methods[identifier]
         if self._build_rag_walkthrough is not None and self._build_rag_walkthrough.supports(method):
             return self._build_rag_walkthrough.execute(method, example.to_sample())
+        if self._build_prompt_walkthrough is not None and self._build_prompt_walkthrough.supports(method):
+            return self._build_prompt_walkthrough.execute(method, example.to_sample())
         return self._build_walkthrough.execute(
             WalkthroughRequest(
                 identifier,

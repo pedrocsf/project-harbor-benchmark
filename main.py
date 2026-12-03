@@ -7,7 +7,9 @@ from data.gateways.gemini_gateway import GeminiGateway
 from data.gateways.openai_compatible_gateway import OpenAiCompatibleGateway
 from data.gateways.provider_routing_gateway import ProviderRoutingGateway
 from data.gateways.rag_endpoint_gateway import RagEndpointGateway
+from data.repositories.file_comparison_repository import FileComparisonRepository
 from data.repositories.file_result_repository import FileResultRepository
+from data.repositories.json_exported_result_repository import JsonExportedResultRepository
 from data.repositories.json_question_repository import JsonQuestionRepository
 from data.repositories.json_run_import_repository import JsonRunImportRepository
 from data.resource_locator import resolve_resource_path
@@ -20,6 +22,10 @@ from domain.scoring.contains_answer_scoring_method import ContainsAnswerScoringM
 from domain.scoring.embedding_scoring_method import EmbeddingScoringMethod
 from domain.scoring.exact_match_scoring_method import ExactMatchScoringMethod
 from domain.scoring.llm_judge_scoring_method import LlmJudgeScoringMethod
+from domain.scoring.prompt.constraint_adherence_scoring_method import ConstraintAdherenceScoringMethod
+from domain.scoring.prompt.format_compliance_scoring_method import FormatComplianceScoringMethod
+from domain.scoring.prompt.instruction_following_scoring_method import InstructionFollowingScoringMethod
+from domain.scoring.prompt.output_consistency_scoring_method import OutputConsistencyScoringMethod
 from domain.scoring.rag.answer_relevancy_scoring_method import AnswerRelevancyScoringMethod
 from domain.scoring.rag.context_overlap_scoring_methods import (
     ContextCoverageScoringMethod,
@@ -39,7 +45,10 @@ from domain.scoring.scoring_method import ScoringMethod
 from domain.scoring.token_f1_scoring_method import TokenF1ScoringMethod
 from domain.scoring.token_recall_scoring_method import TokenRecallScoringMethod
 from domain.usecases.build_metric_overview import BuildMetricOverview
+from domain.usecases.compare_runs import CompareRuns
+from domain.usecases.export_comparison import ExportComparison
 from domain.usecases.export_result import ExportResult
+from domain.usecases.load_exported_result import LoadExportedResult
 from domain.usecases.load_imported_run import LoadImportedRun
 from domain.usecases.load_questions import LoadQuestions
 from domain.usecases.prepare_scoring_methods import PrepareScoringMethods
@@ -62,6 +71,7 @@ def build_scoring_methods(
     return [
         *build_answer_methods(language_model_gateway, encoder),
         *build_rag_methods(language_model_gateway),
+        *build_prompt_methods(language_model_gateway, encoder),
     ]
 
 
@@ -96,6 +106,17 @@ def build_rag_methods(language_model_gateway: LanguageModelGateway) -> list[Scor
     ]
 
 
+def build_prompt_methods(
+    language_model_gateway: LanguageModelGateway, text_encoder: TextEncoder
+) -> list[ScoringMethod]:
+    return [
+        FormatComplianceScoringMethod(),
+        ConstraintAdherenceScoringMethod(),
+        OutputConsistencyScoringMethod(text_encoder),
+        InstructionFollowingScoringMethod(language_model_gateway),
+    ]
+
+
 def build_language_model_gateway() -> ProviderRoutingGateway:
     return ProviderRoutingGateway(OpenAiCompatibleGateway(), AnthropicGateway(), GeminiGateway())
 
@@ -112,6 +133,9 @@ def build_controllers() -> tuple[StartupController, EvaluationController]:
         export_result=ExportResult(FileResultRepository(), scoring_methods),
         load_imported_run=LoadImportedRun(JsonRunImportRepository()),
         score_imported_run=ScoreImportedRun(),
+        compare_runs=CompareRuns(),
+        load_exported_result=LoadExportedResult(JsonExportedResultRepository()),
+        export_comparison=ExportComparison(FileComparisonRepository()),
     )
     return startup_controller, EvaluationController(use_cases, scoring_methods)
 

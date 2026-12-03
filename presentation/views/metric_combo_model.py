@@ -12,8 +12,9 @@ GROUP_TITLES = {
     MetricGroup.ANSWER: "Answer quality",
     MetricGroup.RETRIEVAL: "Retrieval",
     MetricGroup.GROUNDING: "Grounding in contexts",
+    MetricGroup.PROMPT: "Prompt & format",
 }
-GROUP_ORDER = (MetricGroup.ANSWER, MetricGroup.RETRIEVAL, MetricGroup.GROUNDING)
+GROUP_ORDER = (MetricGroup.ANSWER, MetricGroup.RETRIEVAL, MetricGroup.GROUNDING, MetricGroup.PROMPT)
 HEADER_PREFIX = "— "
 HEADER_SUFFIX = " —"
 ENABLED_METRIC_FLAGS = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
