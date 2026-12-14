@@ -141,6 +141,13 @@ class StageRow:
 
 
 @dataclass(frozen=True)
+class RowSizing:
+    text_size: int
+    elide_text: bool
+    elide_names: bool
+
+
+@dataclass(frozen=True)
 class CharacterComparison:
     first_difference: int | None
     last_compared: int
@@ -158,14 +165,20 @@ class CharacterView:
 class ExactMatchLayout:
     header_rects: tuple[QRectF, QRectF, QRectF]
     rows: tuple[StageRow, ...]
-    text_size: int
-    elide_text: bool
+    sizing: RowSizing
     compare_caption: QRectF
     expected_cells_top: float
     answer_cells_top: float
     cells_left: float
     comparison: CharacterComparison
     verdict: VerdictLayout
+
+
+ROW_SIZINGS = (
+    *(RowSizing(size, False, False) for size in STAGE_TEXT_SIZES),
+    RowSizing(STAGE_TEXT_SIZES[-1], True, False),
+    RowSizing(STAGE_TEXT_SIZES[-1], True, True),
+)
 
 
 def exact_details(walkthrough: MetricWalkthrough) -> ExactMatchDetails:
@@ -203,25 +216,26 @@ def _name_height(name: str, width: float) -> float:
     return metrics.boundingRect(QRectF(0, 0, max(1.0, width), 10_000), TEXT_FLAGS, name).height()
 
 
-def _row_heights(texts: StageTexts, widths: tuple[float, float], size: int, elide_text: bool) -> list[float]:
+def _row_heights(texts: StageTexts, widths: tuple[float, float], sizing: RowSizing) -> list[float]:
     names, expected, answer = texts
     name_width, text_width = widths
+    size = sizing.text_size
     single_line = QFontMetricsF(monospace_font(size, QFont.Weight.Normal)).height()
+    single_name_line = QFontMetricsF(text_font(STAGE_NAME_SIZE)).height()
     heights = []
     for name, expected_text, answer_text in zip(names, expected, answer):
-        content = single_line if elide_text else max(_text_height(expected_text, text_width, size), _text_height(answer_text, text_width, size))
-        heights.append(math.ceil(max(content + 2 * ROW_PADDING_Y, _name_height(name, name_width))))
+        content = single_line if sizing.elide_text else max(_text_height(expected_text, text_width, size), _text_height(answer_text, text_width, size))
+        name_height = single_name_line if sizing.elide_names else _name_height(name, name_width)
+        heights.append(math.ceil(max(content + 2 * ROW_PADDING_Y, name_height)))
     return heights
 
 
-def _choose_text_size(names: tuple[str, ...], expected: tuple[str, ...], answer: tuple[str, ...], widths: tuple[float, float], budget: float) -> tuple[int, bool, list[float]]:
-    texts = (names, expected, answer)
-    for size in STAGE_TEXT_SIZES:
-        heights = _row_heights(texts, widths, size, False)
+def _choose_row_sizing(texts: StageTexts, widths: tuple[float, float], budget: float) -> tuple[RowSizing, list[float]]:
+    for sizing in ROW_SIZINGS:
+        heights = _row_heights(texts, widths, sizing)
         if sum(heights) + ROW_GAP * (len(heights) - 1) <= budget:
-            return size, False, heights
-    smallest = STAGE_TEXT_SIZES[-1]
-    return smallest, True, _row_heights(texts, widths, smallest, True)
+            return sizing, heights
+    return sizing, heights
 
 
 def character_comparison(expected: str, answer: str, slot_count: int) -> CharacterComparison:
@@ -241,7 +255,7 @@ def character_view(comparison: CharacterComparison, cursor: float) -> CharacterV
 
 def build_exact_match_layout(walkthrough: MetricWalkthrough, area: QRectF) -> ExactMatchLayout:
     details = exact_details(walkthrough)
-    names, expected, answer = stage_texts(walkthrough)
+    texts = stage_texts(walkthrough)
     stage_width = NARROW_STAGE_COLUMN_WIDTH if area.width() < NARROW_AREA_WIDTH else STAGE_COLUMN_WIDTH
     column_width = (area.width() - stage_width - 2 * COLUMN_GAP) / 2
     score_text = VERDICT_SCORE_FORMAT.format(walkthrough.final_score)
@@ -249,7 +263,7 @@ def build_exact_match_layout(walkthrough: MetricWalkthrough, area: QRectF) -> Ex
     verdict_height = verdict_layout(area, 0.0, score_text, message).score.height()
     bottom_height = CAPTION_HEIGHT + COMPARE_GAP + 2 * CELL_HEIGHT + CELL_ROW_GAP + CURSOR_GAP + CURSOR_HEIGHT + VERDICT_GAP + verdict_height
     budget = area.height() - CAPTION_HEIGHT - HEADER_GAP - bottom_height - MINIMUM_FLEX_GAP
-    text_size, elide_text, heights = _choose_text_size(names, expected, answer, (stage_width, column_width - 2 * ROW_PADDING_X), budget)
+    sizing, heights = _choose_row_sizing(texts, (stage_width, column_width - 2 * ROW_PADDING_X), budget)
     expected_left = area.left() + stage_width + COLUMN_GAP
     answer_left = expected_left + column_width + COLUMN_GAP
     headers = tuple(QRectF(left, area.top(), width, CAPTION_HEIGHT) for left, width in ((area.left(), stage_width), (expected_left, column_width), (answer_left, column_width)))
@@ -267,8 +281,7 @@ def build_exact_match_layout(walkthrough: MetricWalkthrough, area: QRectF) -> Ex
     return ExactMatchLayout(
         header_rects=headers,
         rows=tuple(rows),
-        text_size=text_size,
-        elide_text=elide_text,
+        sizing=sizing,
         compare_caption=compare_caption,
         expected_cells_top=expected_cells_top,
         answer_cells_top=answer_cells_top,
@@ -359,7 +372,9 @@ class ExactMatchScene(WalkthroughScene):
             painter.translate(0, (1.0 - ease_out_cubic(appear)) * ROW_RISE)
             morph = segment_progress(appear, MORPH_START, 1.0) if index > 0 else 1.0
             highlight = self._final_row_highlight(position) if index == last_row else 0.0
-            draw_text(painter, row.name_rect, names[index], SECONDARY_TEXT_COLOR, text_font(STAGE_NAME_SIZE), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, wrap=True)
+            name_font = text_font(STAGE_NAME_SIZE)
+            name = elided(names[index], name_font, row.name_rect.width()) if layout.sizing.elide_names else names[index]
+            draw_text(painter, row.name_rect, name, SECONDARY_TEXT_COLOR, name_font, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, wrap=not layout.sizing.elide_names)
             previous_expected = expected[index - 1] if index > 0 else expected[index]
             previous_answer = answer[index - 1] if index > 0 else answer[index]
             self._paint_stage_box(painter, layout, row.expected_rect, previous_expected, expected[index], morph, highlight)
@@ -391,12 +406,12 @@ class ExactMatchScene(WalkthroughScene):
     def _paint_stage_text(self, painter: QPainter, layout: ExactMatchLayout, rect: QRectF, text: str, opacity: float) -> None:
         if opacity <= 0:
             return
-        font = monospace_font(layout.text_size, QFont.Weight.Normal)
+        font = monospace_font(layout.sizing.text_size, QFont.Weight.Normal)
         painter.save()
         painter.setOpacity(painter.opacity() * opacity)
         if not text:
-            draw_text(painter, rect, EMPTY_TEXT, DISABLED_TEXT_COLOR, text_font(layout.text_size), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        elif layout.elide_text:
+            draw_text(painter, rect, EMPTY_TEXT, DISABLED_TEXT_COLOR, text_font(layout.sizing.text_size), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        elif layout.sizing.elide_text:
             draw_text(painter, rect, elided(text, font, rect.width()), TEXT_COLOR, font, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         else:
             draw_text(painter, rect, text, TEXT_COLOR, font, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, wrap=True)

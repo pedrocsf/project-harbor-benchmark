@@ -14,6 +14,7 @@ from domain.usecases.build_metric_walkthrough import BuildMetricWalkthrough, Wal
 from main_demo import build_controllers, build_demo_methods, build_demo_text_encoder, build_metric_explorer
 from presentation.views.animations import REDUCE_MOTION_VARIABLE
 from presentation.views.main_window import EXPLORER_BUTTON_TEXT, MainWindow, MainWindowOptions
+from presentation.views.metric_explorer import metric_explorer_window
 from presentation.views.metric_explorer.metric_explorer_window import (
     NEXT_STEP_TEXT,
     PREVIOUS_STEP_TEXT,
@@ -219,6 +220,7 @@ LONG_FORMULA_PARAMETERS = {
     "bleu": {"max_ngram_order": 6},
     "llm_judge": {"samples": 3},
 }
+WIDE_FORMULA_STYLE = "QLabel#explorerFormulaLine { font-size: 18px; }"
 LAYOUT_SHOTS_DIRECTORY = os.environ.get("EXPLORER_LAYOUT_SHOTS")
 
 
@@ -266,6 +268,17 @@ def test_active_step_and_formula_are_fully_visible(application, still, width, he
         assert inside_viewport(window, row.body_label)
         assert inside_viewport(window, row.title_label)
         controller.next_step()
+    for label in window._formula_labels:
+        assert label.height() >= label.heightForWidth(label.width())
+    dispose(window)
+
+
+@pytest.mark.parametrize("identifier", build_scene_registry().identifiers)
+def test_wrapped_formula_lines_are_fully_visible_with_wider_fonts(application, still, monkeypatch, identifier):
+    monkeypatch.setattr(metric_explorer_window, "EXPLORER_WINDOW_STYLE", metric_explorer_window.EXPLORER_WINDOW_STYLE + WIDE_FORMULA_STYLE)
+    window = open_with_long_formulas(*LAYOUT_WINDOW_SIZES[0])
+    window.select_metric(identifier)
+    settle(window)
     for label in window._formula_labels:
         assert label.height() >= label.heightForWidth(label.width())
     dispose(window)

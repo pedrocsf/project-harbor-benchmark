@@ -45,7 +45,7 @@ Project Harbor Benchmark lets a team evaluate different LLM and prompt approache
 
 ## Quick start
 
-Download the latest build from the releases page (or from the `build` workflow artifacts), or run it from source.
+Download a build from the artifacts of the latest [`build` workflow run](../../actions/workflows/build.yml) (`LlmEvaluator-linux`, `LlmEvaluator-windows` or `LlmEvaluator-macos`; a GitHub login is required), or run it from source. The builds are not signed, so Windows and macOS ask for confirmation the first time you open them.
 
 ### Demo mode
 
@@ -57,7 +57,7 @@ python3 -m venv .venv
 .venv/bin/python main_demo.py
 ```
 
-The scores are real: every metric runs its real code on the sample answers. The embedding similarity and Answer relevancy use precomputed vectors from [`demo/demo_embeddings.json`](demo/demo_embeddings.json); the LLM judge, Faithfulness, Context relevance and the questions behind Answer relevancy use fixed sample judge outputs. Switch **Answers from** to **RAG endpoint** or **Imported run** to get sample retrieved contexts ([`demo/demo_rag_data.py`](demo/demo_rag_data.py)) and unlock the retrieval and grounding metrics. The sample answers themselves are fictional and must not be mistaken for results of a real model. Export and Export chart write real files. The data lives in [`demo/demo_data.py`](demo/demo_data.py).
+The scores are real: every metric runs its real code on the sample answers. The embedding similarity and Answer relevancy use precomputed vectors from [`demo/demo_embeddings.json`](demo/demo_embeddings.json); the LLM judge, Faithfulness, Context relevance, Instruction following and the questions behind Answer relevancy use fixed sample judge outputs. Switch **Answers from** to **RAG endpoint** or **Imported run** to get sample retrieved contexts ([`demo/demo_rag_data.py`](demo/demo_rag_data.py)) and unlock the retrieval and grounding metrics. The sample answers themselves are fictional and must not be mistaken for results of a real model. Export and Export chart write real files. The data lives in [`demo/demo_data.py`](demo/demo_data.py).
 
 ### Real mode
 
@@ -77,6 +77,8 @@ APPIMAGE_EXTRACT_AND_RUN=1 APPIMAGETOOL=<path to appimagetool> sh scripts/build_
 
 `normal` builds the real app and `demo` builds the demo app.
 
+The `build` workflow runs the tests, packages the real app on Linux, Windows and macOS, and opens each packaged app before uploading it. Start it by hand from the Actions tab, or push a `v*` tag to also publish a release with the three files.
+
 ### Tests
 
 ```sh
@@ -92,7 +94,7 @@ In a headless environment, set `QT_QPA_PLATFORM=offscreen` first.
 3. Choose a **Metric** (default: Embedding similarity) and, if you want, adjust it with **Parameters…**.
 4. Choose where the answers come from in **Answers from**. For **Model endpoint**, enter the LLM URL; **API key** and **Model** are optional for local servers, the URL works without `http://`, and the provider is picked from the URL. For **RAG endpoint** or **Imported run**, see [Evaluating RAG systems](#evaluating-rag-systems).
 5. Click **Run benchmark** and follow the progress. The table and the metrics panel fill in when it finishes.
-6. Use **Export…** to save the result as JSON or CSV, and **Export chart…** to save an overview PNG. The chart is per category (Answer quality, Retrieval or Grounding in contexts), because each one measures something different; the dialog disables the categories the run cannot support.
+6. Use **Export…** to save the result as JSON or CSV, and **Export chart…** to save an overview PNG. The chart is per category (Answer quality, Retrieval, Grounding in contexts or Prompt & format), because each one measures something different; the dialog disables the categories the run cannot support.
 
 Loading a new dataset clears the previous result. Changing the metric or its parameters after a run recalculates the score column immediately from the answers already collected.
 
@@ -161,7 +163,7 @@ For the LLM judge, **Set temperature** is off by default, which means the provid
 
 <br />
 
-In demo mode, **How it works** opens a window with one animated scene per metric. Pick a metric on the left and an example on the top right; the scene plays through numbered steps (for BLEU: precision per n-gram order, geometric mean, brevity penalty, final score) while the matching line of the formula is highlighted and the numbers are filled in. The scene follows the current **Parameters…** values, so changing the BLEU smoothing or the F1 beta changes what you see. Playback can be paused, restarted and stepped, at 0.5×, 1× or 2× speed. Set `HARBOR_REDUCE_MOTION=1` before starting the app to turn off all interface animations.
+In demo mode, **How it works** opens a window with one animated scene per metric. Pick a metric on the left and an example on the top right; the scene plays through numbered steps (for BLEU: precision per n-gram order, geometric mean, brevity penalty, final score) while the matching line of the formula is highlighted and the numbers are filled in. The scene follows the current **Parameters…** values, so changing the BLEU smoothing or the F1 beta changes what you see. Playback can be paused, restarted and stepped, at 0.5×, 1× or 2× speed. Set `HARBOR_REDUCE_MOTION=1` before starting the app to turn off all interface animations; the explorer then moves one step at a time with **Previous step** and **Next step**.
 
 ## Prompt testing and A/B comparison
 
@@ -194,7 +196,7 @@ RAG metrics need the contexts the system retrieved for each question. There are 
 
 Answers are matched to the dataset by `id`; extra answers are ignored and missing ones are reported. Importing is a good way to compare pipelines that do not expose HTTP, or to re-score old runs without calling anything.
 
-With either source, the **Model endpoint** section becomes **Judge model**. It is optional and only used by the judge metrics (LLM judge, Answer relevancy, Context relevance and Faithfulness). The sidebar shows how many judge calls a metric makes before you run it.
+With either source, the **Model endpoint** section becomes **Judge model**. It is optional and only used by the judge metrics (LLM judge, Answer relevancy, Context relevance, Faithfulness and Instruction following). The sidebar shows how many judge calls a metric makes before you run it.
 
 ## Supported providers
 
@@ -239,7 +241,7 @@ Every metric returns a score from 0 to 1 per question. Answer-quality metrics co
 | Output consistency | Mean pairwise similarity across N ≥ 2 runs of the same prompt | Pairwise similarity (**Token F1**, Embedding similarity, Exact match) |
 | Instruction following | Judge grades each rubric criterion independently (DRFR); mean normalized score | Instruction criteria (one per line); Rating scale maximum (**1**, 1 to 10); Judge prompt; temperature |
 
-The judge metrics (LLM judge, Answer relevancy, Context relevance and Faithfulness) call the model endpoint, which is the evaluated model itself in **Model endpoint** mode and the optional judge model otherwise. They need a connection and are left out of the overview chart unless the run used them. Retrieval metrics need contexts and relevance labels, and grounding metrics need contexts; the overview chart and the export include them whenever the run has that data. Binary metrics (Exact match, Contains answer, Hit rate@k) show correct and incorrect counts instead of median, highest and lowest score.
+The judge metrics (LLM judge, Answer relevancy, Context relevance, Faithfulness and Instruction following) call the model endpoint, which is the evaluated model itself in **Model endpoint** mode and the optional judge model otherwise. They need a connection and are left out of the overview chart unless the run used them. Retrieval metrics need contexts and relevance labels, and grounding metrics need contexts; the overview chart and the export include them whenever the run has that data. Binary metrics (Exact match, Contains answer, Hit rate@k) show correct and incorrect counts instead of median, highest and lowest score.
 
 Things to keep in mind when reading the scores:
 

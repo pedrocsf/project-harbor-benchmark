@@ -11,6 +11,8 @@ from data.scoring.sacrebleu_statistics_provider import SacrebleuStatisticsProvid
 from demo.demo_data import DEMO_ENTRIES
 from domain.explanations.timeline import TimelinePosition
 from domain.usecases.build_metric_walkthrough import BuildMetricWalkthrough, WalkthroughRequest
+from presentation.views.metric_explorer.painting import text_font
+from presentation.views.metric_explorer.scenes import exact_match_scene
 from presentation.views.metric_explorer.scenes.contains_answer_scene import ContainsAnswerScene, build_contains_answer_layout
 from presentation.views.metric_explorer.scenes.exact_match_scene import ExactMatchScene, build_exact_match_layout
 from presentation.views.metric_explorer.scenes.token_f1_scene import TokenF1Scene, build_token_f1_layout
@@ -22,6 +24,7 @@ MARGIN = 40
 LONGEST_EXAMPLES = ("3", "4", "5", "8", "11", "12")
 SCENE_TYPES = (ExactMatchScene, TokenF1Scene, TokenRecallScene, ContainsAnswerScene)
 Q2_IDENTIFIER = "2"
+WIDER_NAME_INCREMENT = 6
 
 
 @pytest.fixture(scope="module")
@@ -110,6 +113,15 @@ def test_layouts_fit_without_overlapping(application, scene_type, stage_size):
     for entry in DEMO_ENTRIES:
         walkthrough = walkthrough_for(scene.identifier, entry)
         for content_bottom, limit in layout_bottom_and_limits(scene.identifier, walkthrough, area):
+            assert content_bottom <= limit + 0.5, (entry.identifier, content_bottom, limit)
+
+
+def test_exact_match_layout_fits_when_stage_names_wrap(application, monkeypatch):
+    monkeypatch.setattr(exact_match_scene, "text_font", lambda size, *weight: text_font(size + WIDER_NAME_INCREMENT, *weight))
+    area = QRectF(0, 0, *STAGE_SIZES[1])
+    for entry in DEMO_ENTRIES:
+        walkthrough = walkthrough_for("exact_match", entry)
+        for content_bottom, limit in layout_bottom_and_limits("exact_match", walkthrough, area):
             assert content_bottom <= limit + 0.5, (entry.identifier, content_bottom, limit)
 
 

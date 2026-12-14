@@ -6,6 +6,9 @@ on:
       - "v*"
   workflow_dispatch:
 
+env:
+  SMOKE_TEST_SECONDS: 30
+
 jobs:
   linux:
     runs-on: ubuntu-22.04
@@ -14,8 +17,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
+      - name: Instalar bibliotecas do Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libglib2.0-0 libdbus-1-3 libfontconfig1 libfreetype6 \
+            libxkbcommon0 libxkbcommon-x11-0 libx11-xcb1 libxcb-cursor0 libxcb-icccm4 \
+            libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-render0 \
+            libxcb-shape0 libxcb-shm0 libxcb-sync1 libxcb-util1 libxcb-xfixes0 libxcb-xkb1 \
+            libwayland-client0 libwayland-cursor0 fonts-dejavu-core xvfb
       - run: pip install -r requirements-dev.txt
-      - run: python -m pytest -q
+      - run: QT_QPA_PLATFORM=offscreen python -m pytest -q
       - name: Instalar appimagetool
         run: |
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
@@ -27,6 +39,12 @@ jobs:
         env:
           PYTHON: python
           APPIMAGETOOL: ${{ github.workspace }}/appimagetool-run
+      - name: Abrir o AppImage
+        run: |
+          status=0
+          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=xcb xvfb-run -a \
+            timeout "$SMOKE_TEST_SECONDS" dist/LlmEvaluator-x86_64.AppImage || status=$?
+          test "$status" -eq 124
       - uses: actions/upload-artifact@v4
         with:
           name: LlmEvaluator-linux
@@ -41,8 +59,21 @@ jobs:
           python-version: "3.14"
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -q
+        env:
+          QT_QPA_PLATFORM: offscreen
       - run: python scripts/prefetch_model.py
       - run: python -m PyInstaller --noconfirm llm_evaluator.spec
+      - name: Abrir o executavel
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath dist/LlmEvaluator/LlmEvaluator.exe -PassThru
+          Start-Sleep -Seconds $env:SMOKE_TEST_SECONDS
+          $process.Refresh()
+          if ($process.HasExited) { throw "O app encerrou com codigo $($process.ExitCode)" }
+          $title = $process.MainWindowTitle
+          Write-Output "Janela aberta: $title"
+          Stop-Process -Id $process.Id
+          if ($title -notlike "Project Harbor Benchmark*") { throw "Janela inesperada: $title" }
       - name: Compactar
         shell: pwsh
         run: Compress-Archive -Path dist/LlmEvaluator -DestinationPath dist/LlmEvaluator-windows.zip
@@ -71,6 +102,13 @@ jobs:
           done
           iconutil -c icns build/icon.iconset -o packaging/macos/llm-evaluator.icns
       - run: python -m PyInstaller --noconfirm llm_evaluator.spec
+      - name: Abrir o app
+        run: |
+          QT_QPA_PLATFORM=offscreen dist/LlmEvaluator.app/Contents/MacOS/LlmEvaluator &
+          pid=$!
+          sleep "$SMOKE_TEST_SECONDS"
+          kill -0 "$pid"
+          kill "$pid"
       - name: Compactar
         run: ditto -c -k --sequesterRsrc --keepParent dist/LlmEvaluator.app dist/LlmEvaluator-macos.zip
       - uses: actions/upload-artifact@v4

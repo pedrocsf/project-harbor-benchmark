@@ -100,9 +100,10 @@ def test_announces_a_loaded_dataset():
     controller = build_controller(FakeQuestionRepository([Question("1", "a?", "A"), Question("2", "b?", "B")]))
     loaded = record(controller.dataset_loaded)
 
-    controller.load_dataset(Path("/data/questions.json"))
+    dataset_path = Path("/data/questions.json")
+    controller.load_dataset(dataset_path)
 
-    assert loaded == [("/data/questions.json", 2)]
+    assert loaded == [(str(dataset_path), 2)]
 
 
 def test_reports_a_dataset_that_cannot_be_loaded():

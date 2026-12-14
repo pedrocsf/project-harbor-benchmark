@@ -63,6 +63,7 @@ STEP_BODY_WIDTH = (
     SIDE_PANEL_WIDTH - 2 * (CARD_PADDING + CARD_BORDER_WIDTH + STEP_ROW_PADDING) - STEP_BADGE_SIZE - STEP_ROW_SPACING
 )
 STEP_TEXT_SPACING = 3
+FORMULA_LINE_WIDTH = SIDE_PANEL_WIDTH - 2 * (CARD_PADDING + CARD_BORDER_WIDTH)
 SIDE_SCROLLBAR_ALLOWANCE = 14
 REVEAL_MARGIN = 8
 FORMULA_SPACING = 8
@@ -610,6 +611,9 @@ class MetricExplorerWindow(QWidget):
         QTimer.singleShot(0, self, self._reveal_active_step)
 
     def _refresh_formula_height(self) -> None:
+        for label in self._formula_labels:
+            label.ensurePolished()
+            label.setFixedHeight(label.heightForWidth(FORMULA_LINE_WIDTH))
         self._formula_layout.invalidate()
         self._formula_layout.activate()
         self._formula_card.updateGeometry()
