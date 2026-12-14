@@ -58,9 +58,18 @@ jobs:
         with:
           python-version: "3.14"
       - run: pip install -r requirements-dev.txt
+      - name: Preparar fontes dos testes
+        shell: pwsh
+        run: |
+          $fontDirectory = Join-Path $env:RUNNER_TEMP "qt-fonts"
+          New-Item -ItemType Directory -Force $fontDirectory | Out-Null
+          Copy-Item C:/Windows/Fonts/segoeui*.ttf $fontDirectory
+          Copy-Item C:/Windows/Fonts/consola*.ttf $fontDirectory
+          Get-ChildItem $fontDirectory | Select-Object Name
       - run: python -m pytest -q
         env:
           QT_QPA_PLATFORM: offscreen
+          QT_QPA_FONTDIR: ${{ runner.temp }}/qt-fonts
       - run: python scripts/prefetch_model.py
       - run: python -m PyInstaller --noconfirm llm_evaluator.spec
       - name: Abrir o executavel
