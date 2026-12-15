@@ -36,7 +36,7 @@ Project Harbor Benchmark lets a team evaluate different LLM and prompt approache
 - **RAG evaluation.** Answers come from a model endpoint, a RAG endpoint that also returns the retrieved contexts, or an imported run file. Metrics that need contexts or relevance labels are disabled, with the reason, until the run has them.
 - **Info window.** Formulas, parameters with defaults and ranges, and the reference papers for every metric.
 - **"How it works" explorer (demo mode).** One animated scene per metric that shows, step by step, how an answer (and, for RAG metrics, its ranked contexts) becomes a score.
-- **Offline scoring.** The embedding model is bundled and the dataset is a plain JSON file you choose. Only the LLM judge and cloud providers need a connection.
+- **Offline scoring.** The embedding model is bundled and the dataset is a plain JSON file you choose. Only the judge metrics and cloud providers need a connection.
 - **Overview chart.** One PNG with every metric at once: a bar for the mean and a dot for the median.
 - **Run statistics.** Median, highest and lowest score, response times, empty answers and average answer length.
 - **JSON and CSV export** of every run, including the parameters used, the retrieved contexts and the offline retrieval and grounding scores next to the selected metric.
@@ -45,7 +45,15 @@ Project Harbor Benchmark lets a team evaluate different LLM and prompt approache
 
 ## Quick start
 
-Download a build from the artifacts of the latest [`build` workflow run](../../actions/workflows/build.yml) (`LlmEvaluator-linux`, `LlmEvaluator-windows` or `LlmEvaluator-macos`; a GitHub login is required), or run it from source. The builds are not signed, so Windows and macOS ask for confirmation the first time you open them.
+Download a build from the artifacts of the latest [`build` workflow run](../../actions/workflows/build.yml) (a GitHub login is required), or run it from source. Every build bundles the embedding model, so it scores offline from the first launch.
+
+| Artifact | What is inside | How to open |
+|---|---|---|
+| `LlmEvaluator-linux` | `LlmEvaluator-x86_64.AppImage` (about 350 MB) | `chmod +x` it and run it. Needs the usual desktop Qt libraries (`libEGL`, `libxkbcommon-x11`, `libxcb-*`), which any desktop distribution already has. |
+| `LlmEvaluator-windows` | `LlmEvaluator-windows.zip` (about 760 MB) with the `LlmEvaluator` folder | Extract it and run `LlmEvaluator.exe`. |
+| `LlmEvaluator-macos` | `LlmEvaluator-macos.zip` (about 300 MB) with `LlmEvaluator.app` | Extract it and open the app. Apple Silicon (arm64) only. |
+
+The builds are not signed, so Windows (SmartScreen) and macOS (Gatekeeper) ask for confirmation the first time you open them. The CI builds only the real app; build the demo yourself (see below).
 
 ### Demo mode
 
@@ -68,14 +76,26 @@ The scores are real: every metric runs its real code on the sample answers. The 
 
 `prefetch_model.py` downloads the embedding model (about 240 MB) into `models/`, which is what lets the app run offline afterwards. Then you need a dataset (see [Dataset format](#dataset-format)) and an LLM endpoint (see [Supported providers](#supported-providers)).
 
-### Building the AppImages
+### Building
+
+On Linux, build the AppImages with [appimagetool](https://github.com/AppImage/appimagetool):
 
 ```sh
 APPIMAGE_EXTRACT_AND_RUN=1 APPIMAGETOOL=<path to appimagetool> sh scripts/build_appimage.sh normal
 APPIMAGE_EXTRACT_AND_RUN=1 APPIMAGETOOL=<path to appimagetool> sh scripts/build_appimage.sh demo
 ```
 
-`normal` builds the real app and `demo` builds the demo app.
+`normal` builds the real app (`dist/LlmEvaluator-x86_64.AppImage`) and `demo` builds the demo app (`dist/LlmEvaluatorDemo-x86_64.AppImage`).
+
+On Windows and macOS, run PyInstaller on the spec files directly. The real app needs the model in `models/` first:
+
+```sh
+python scripts/prefetch_model.py
+python -m PyInstaller --noconfirm llm_evaluator.spec
+python -m PyInstaller --noconfirm llm_evaluator_demo.spec
+```
+
+This produces `dist/LlmEvaluator/` on Windows and `dist/LlmEvaluator.app` on macOS. The macOS app uses `packaging/macos/llm-evaluator.icns` as its icon when the file exists; the workflow generates it from `presentation/assets/logo.png` with `sips` and `iconutil`.
 
 The `build` workflow runs the tests, packages the real app on Linux, Windows and macOS, and opens each packaged app before uploading it. Start it by hand from the Actions tab, or push a `v*` tag to also publish a release with the three files.
 
@@ -85,7 +105,10 @@ The `build` workflow runs the tests, packages the real app on Linux, Windows and
 .venv/bin/python -m pytest
 ```
 
-In a headless environment, set `QT_QPA_PLATFORM=offscreen` first.
+In a headless environment, set `QT_QPA_PLATFORM=offscreen` first. A few layout tests measure real text, so they need real fonts:
+
+- **Linux:** a minimal system (container or CI runner) also needs the Qt system libraries (`libegl1`, `libgl1`, `libxkbcommon-x11-0`, the `libxcb-*` packages) and one font, such as `fonts-dejavu-core`. The `linux` job in [`build.yml`](.github/workflows/build.yml) has the full list.
+- **Windows:** in offscreen mode Qt finds no fonts at all and draws boxes instead of letters. Copy a few fonts to a folder (the CI uses `segoeui*.ttf` and `consola*.ttf` from `C:\Windows\Fonts`) and point `QT_QPA_FONTDIR` to it before running the tests.
 
 ## Usage
 
@@ -155,6 +178,7 @@ Two optional fields label which contexts should be retrieved. Retrieval metrics 
 **Parameters…** opens a dialog for the selected metric only, with one control per parameter, a description under each, and **Restore defaults**. Pressing **Apply** re-scores the last run immediately, without calling the model. The defaults reproduce the classic definition of each metric, and the sidebar says when the defaults are in use. Values live in memory for the session and reset when the app closes. The JSON export includes them under `method_parameters`, so a result always says how it was scored.
 
 For the LLM judge, **Set temperature** is off by default, which means the provider's own default is used (some models reject custom temperatures). The **Temperature** value only applies when it is on.
+
 ### The "How it works" explorer
 
 <div align="center">
@@ -173,6 +197,12 @@ Click **Configure prompt…** in the sidebar to test prompt variations against y
 - **System prompt:** sent as a `system` message (OpenAI-compatible), `system` field (Anthropic), `systemInstruction` (Gemini) or `system_prompt` (custom RAG endpoints). Judge metrics are always isolated from the test prompt.
 - **User prompt template:** wraps each question using `{question}` (default: `{question}`). A live preview renders the first question of the loaded dataset.
 - **Temperature & runs per question:** optionally send a custom temperature and run each question 1–10 times to measure **Output consistency** and average scores across repeated attempts.
+
+<div align="center">
+<img src="docs/assets/compare-runs.png" alt="The Compare runs window with a baseline prompt and a concise candidate prompt scored on Token F1" width="900" />
+</div>
+
+<br />
 
 Click **Compare…** in the header to open the **Compare runs (A/B)** window. Choose any two runs from the session history (or click **Import JSON…** to load an exported result as a baseline), pick any metric to score both runs on the same scale, inspect the prompt diff and score/latency/token deltas, filter by improved/regressed/tied questions, and export the comparison as JSON or CSV.
 
