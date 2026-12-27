@@ -4,6 +4,7 @@ from statistics import fmean, median
 from domain.entities.question_score import QuestionScore
 
 PERFECT_SCORE = 1.0
+PERFECT_SCORE_TOLERANCE = 1e-9
 SINGLE_RUN_COUNT = 1
 
 
@@ -59,7 +60,7 @@ class EvaluationMetrics:
             median_score=median(score.score for score in scores),
             highest=max(scores, key=lambda score: score.score),
             lowest=min(scores, key=lambda score: score.score),
-            correct_count=sum(1 for score in scores if score.score >= PERFECT_SCORE),
+            correct_count=sum(1 for score in scores if score.score >= PERFECT_SCORE - PERFECT_SCORE_TOLERANCE),
             corpus_score=corpus_score,
             average_response_seconds=fmean(response_times),
             fastest_response_seconds=min(response_times),

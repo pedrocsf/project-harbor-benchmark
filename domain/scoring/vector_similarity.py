@@ -11,6 +11,7 @@ CLIP = "clip"
 RESCALE = "rescale"
 MINIMUM_SCORE = 0.0
 MAXIMUM_SCORE = 1.0
+FLOAT_TOLERANCE = 1e-9
 RESCALE_OFFSET = 1.0
 RESCALE_DIVISOR = 2.0
 DISTANCE_OFFSET = 1.0
@@ -42,11 +43,26 @@ def normalize(vector: Sequence[float]) -> tuple[float, ...]:
     return tuple(value / norm for value in vector)
 
 
+def _snap_boundary(value: float) -> float:
+    if abs(value - MAXIMUM_SCORE) <= FLOAT_TOLERANCE:
+        return MAXIMUM_SCORE
+    if abs(value - MINIMUM_SCORE) <= FLOAT_TOLERANCE:
+        return MINIMUM_SCORE
+    return value
+
+
 def cosine_similarity(first: Sequence[float], second: Sequence[float]) -> float:
     norm_product = euclidean_norm(first) * euclidean_norm(second)
     if norm_product == 0:
         return 0.0
-    return max(-1.0, min(1.0, dot_product(first, second) / norm_product))
+    value = max(-1.0, min(1.0, dot_product(first, second) / norm_product))
+    if abs(value - 1.0) <= FLOAT_TOLERANCE:
+        return 1.0
+    if abs(value + 1.0) <= FLOAT_TOLERANCE:
+        return -1.0
+    if abs(value) <= FLOAT_TOLERANCE:
+        return 0.0
+    return value
 
 
 def _apply_negative_handling(value: float, negative_handling: str) -> float:
@@ -93,5 +109,6 @@ def measure_similarity(
     if parameters.get("normalize_vectors", True) and function in (DOT_PRODUCT, EUCLIDEAN, MANHATTAN):
         first, second = normalize(first), normalize(second)
     raw_value, score = _raw_and_score(function, first, second, cosine, angle_radians, negative_handling)
-    clamped = min(max(score, MINIMUM_SCORE), MAXIMUM_SCORE)
-    return SimilarityOutcome(function, raw_value, cosine, angle_degrees, clamped, clamped != score)
+    clamped = _snap_boundary(min(max(score, MINIMUM_SCORE), MAXIMUM_SCORE))
+    was_clipped = score < MINIMUM_SCORE - FLOAT_TOLERANCE or score > MAXIMUM_SCORE + FLOAT_TOLERANCE
+    return SimilarityOutcome(function, raw_value, cosine, angle_degrees, clamped, was_clipped)

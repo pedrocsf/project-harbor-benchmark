@@ -57,3 +57,14 @@ def test_blank_answers_count_as_empty():
 def test_rejects_empty_scores():
     with pytest.raises(ValueError):
         EvaluationMetrics.from_scores(())
+
+
+def test_correct_count_tolerates_float64_rounding_near_one_only():
+    scores = (
+        build_score("1", "a", 1.0, 0.1),
+        build_score("2", "b", 0.9999999999999999, 0.1),
+        build_score("3", "c", 0.9999, 0.1),
+        build_score("4", "d", 0.999, 0.1),
+    )
+
+    assert EvaluationMetrics.from_scores(scores).correct_count == 2
