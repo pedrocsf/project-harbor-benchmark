@@ -77,3 +77,29 @@ def test_fails_when_answer_was_blocked():
 
     with pytest.raises(LanguageModelError, match="expected format"):
         gateway.ask(build_settings(), "Capital?")
+
+
+@pytest.mark.parametrize(
+    ("endpoint_url", "model_name"),
+    [
+        ("https://generativelanguage.googleapis.com", None),
+        ("https://generativelanguage.googleapis.com/", ""),
+        ("generativelanguage.googleapis.com", "   "),
+    ],
+)
+def test_requires_model_name_when_url_has_no_path(endpoint_url, model_name):
+    from data.gateways.gemini_gateway import MODEL_REQUIRED_MESSAGE
+
+    called = False
+
+    def handler(request):
+        nonlocal called
+        called = True
+        return httpx.Response(200, json=ANSWER_BODY)
+
+    gateway = build_gateway(handler)
+    settings = build_settings(endpoint_url=endpoint_url, model_name=model_name)
+
+    with pytest.raises(LanguageModelError, match=MODEL_REQUIRED_MESSAGE):
+        gateway.ask(settings, "Capital?")
+    assert not called

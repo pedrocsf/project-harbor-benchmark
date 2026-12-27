@@ -84,3 +84,26 @@ def test_fails_when_connection_is_refused():
 
     with pytest.raises(LanguageModelError, match="Failed to connect"):
         build_gateway(handler).ask(LanguageModelSettings("http://127.0.0.1:1234/v1/chat/completions"), "Capital?")
+
+
+@pytest.mark.parametrize(
+    ("endpoint_url", "expected_url"),
+    [
+        ("127.0.0.1:11434", "http://127.0.0.1:11434/v1/chat/completions"),
+        ("http://127.0.0.1:11434", "http://127.0.0.1:11434/v1/chat/completions"),
+        ("http://127.0.0.1:11434/", "http://127.0.0.1:11434/v1/chat/completions"),
+        ("https://api.openai.com", "https://api.openai.com/v1/chat/completions"),
+        ("http://127.0.0.1:11434/custom/chat", "http://127.0.0.1:11434/custom/chat"),
+        ("http://127.0.0.1:11434/v1/chat/completions", "http://127.0.0.1:11434/v1/chat/completions"),
+    ],
+)
+def test_completes_default_chat_completions_path_only_when_missing(endpoint_url, expected_url):
+    captured = {}
+
+    def handler(request):
+        captured["url"] = str(request.url)
+        return httpx.Response(200, json=ANSWER_BODY)
+
+    build_gateway(handler).ask(LanguageModelSettings(endpoint_url), "Capital?")
+
+    assert captured["url"] == expected_url

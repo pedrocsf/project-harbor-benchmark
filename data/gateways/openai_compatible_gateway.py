@@ -1,6 +1,6 @@
 import httpx
 
-from data.gateways.gateway_http import normalize_url, post_json
+from data.gateways.gateway_http import normalize_url, post_json, with_default_path
 from data.prompt_payload import extract_openai_token_usage
 from domain.entities.language_model_settings import LanguageModelSettings
 from domain.entities.token_usage import ModelResponse
@@ -8,6 +8,7 @@ from domain.errors import LanguageModelError
 from domain.gateways.language_model_gateway import LanguageModelGateway
 
 REQUEST_TIMEOUT_SECONDS = 300.0
+DEFAULT_CHAT_COMPLETIONS_PATH = "/v1/chat/completions"
 
 
 def _build_headers(settings: LanguageModelSettings) -> dict:
@@ -54,9 +55,10 @@ class OpenAiCompatibleGateway(LanguageModelGateway):
     def ask_with_metadata(
         self, settings: LanguageModelSettings, question_text: str, temperature: float | None = None
     ) -> ModelResponse:
+        url = with_default_path(normalize_url(settings.endpoint_url), DEFAULT_CHAT_COMPLETIONS_PATH)
         response = post_json(
             self._client,
-            normalize_url(settings.endpoint_url),
+            url,
             _build_payload(settings, question_text, temperature),
             _build_headers(settings),
         )

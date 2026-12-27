@@ -1,6 +1,8 @@
+from urllib.parse import urlsplit
+
 import httpx
 
-from data.gateways.gateway_http import HTTPS_URL_SCHEME, normalize_url, post_json, with_default_path
+from data.gateways.gateway_http import HTTPS_URL_SCHEME, ROOT_PATHS, normalize_url, post_json, with_default_path
 from data.prompt_payload import extract_gemini_token_usage
 from domain.entities.language_model_settings import LanguageModelSettings
 from domain.entities.token_usage import ModelResponse
@@ -58,9 +60,12 @@ class GeminiGateway(LanguageModelGateway):
 
     def _resolve_url(self, settings: LanguageModelSettings) -> str:
         url = normalize_url(settings.endpoint_url, HTTPS_URL_SCHEME)
-        if not settings.model_name:
+        model_name = (settings.model_name or "").strip()
+        if not model_name:
+            if urlsplit(url).path in ROOT_PATHS:
+                raise LanguageModelError(MODEL_REQUIRED_MESSAGE)
             return url
-        return with_default_path(url, GENERATE_CONTENT_PATH_TEMPLATE.format(model_name=settings.model_name))
+        return with_default_path(url, GENERATE_CONTENT_PATH_TEMPLATE.format(model_name=model_name))
 
     def _extract_response(self, response: httpx.Response) -> ModelResponse:
         try:
