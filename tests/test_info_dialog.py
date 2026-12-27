@@ -83,3 +83,11 @@ def test_standalone_secondary_windows_carry_theme_background(application, scorin
     dialogs = [InfoDialog(scoring_methods), MetricParametersDialog("Metric", [], {})]
     for dialog in dialogs:
         assert branding.BACKGROUND_COLOR in dialog.styleSheet()
+
+
+def test_dialog_documents_judge_temperature_default_and_local_model_tip(application, scoring_methods):
+    text = "\n".join(dialog_texts(InfoDialog(scoring_methods)))
+
+    assert "Ollama" in text
+    assert "0.0" in text
+    assert "reasoning models" in text

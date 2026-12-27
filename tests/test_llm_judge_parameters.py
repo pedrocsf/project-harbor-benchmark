@@ -139,3 +139,12 @@ def test_gemini_temperature_goes_in_generation_config():
     body = capture_body(*GATEWAY_CASES[2], 0.9)
 
     assert body["generationConfig"] == {"temperature": 0.9}
+
+
+def test_set_temperature_spec_defaults_off_with_local_model_guidance():
+    from domain.scoring.llm_judge_scoring_method import SET_TEMPERATURE_SPEC
+
+    assert SET_TEMPERATURE_SPEC.default is False
+    assert "reasoning" in SET_TEMPERATURE_SPEC.description.lower()
+    assert "ollama" in SET_TEMPERATURE_SPEC.description.lower()
+    assert "0.0" in SET_TEMPERATURE_SPEC.description

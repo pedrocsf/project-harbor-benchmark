@@ -28,10 +28,13 @@ PROJECT_DESCRIPTION = (
 )
 PROJECT_NOTES = (
     "Scoring runs locally (the embedding model is bundled with the app) for every metric except "
-    "the ones that use a judge model (LLM judge, Answer relevancy, Context relevance and Faithfulness), "
-    "which call your model endpoint. Retrieval metrics need relevant_context_ids or relevant_passages on "
-    "every question of the dataset. Cloud providers need a connection. Changing the metric after a run re-scores the stored answers "
-    "without calling the model again."
+    "the ones that use a judge model (LLM judge, Answer relevancy, Context relevance, Faithfulness "
+    "and Instruction following), which call your model endpoint. Judge metrics leave custom temperature "
+    "off by default so reasoning models do not fail; for local models (such as Ollama), turning "
+    "Set temperature on with 0.0 in metric Parameters improves rating consistency. Retrieval metrics need "
+    "relevant_context_ids or relevant_passages on every question of the dataset. Cloud providers need "
+    "a connection. Changing the metric after a run re-scores the stored answers without calling the "
+    "model again."
 )
 METRICS_TITLE = "Metrics and reference works"
 METRICS_INTRO = (
@@ -258,7 +261,7 @@ METRIC_INFOS = (
         name='LLM judge',
         formula='score = mean(rating_i) / N,  rating in 0..N,  i = 1..samples',
         explanation=(
-            'A language model grades how correct the answer is against the expected one. The rating scale N, the prompt, the number of samples (ratings are averaged) and the temperature are configurable. It costs extra model calls, uses the configured endpoint as judge and inherits its biases. Defaults: N = 10, one sample.'
+            'A language model grades how correct the answer is against the expected one. The rating scale N, the prompt, the number of samples (ratings are averaged) and the temperature are configurable. It costs extra model calls, uses the configured endpoint as judge and inherits its biases. Defaults: N = 10, one sample, custom temperature off (turn Set temperature on with 0.0 for more consistent ratings on local models like Ollama).'
         ),
         papers=(
             PaperReference(

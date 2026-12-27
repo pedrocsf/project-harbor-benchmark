@@ -65,7 +65,11 @@ def find_rating(reply: str, maximum_rating: int) -> re.Match | None:
 SET_TEMPERATURE_SPEC = ParameterSpec(
     key="set_temperature",
     label="Set temperature",
-    description="When off, the provider's default temperature is used. Some models reject custom temperatures.",
+    description=(
+        "When off (default), the provider's default temperature is used, avoiding errors on "
+        "reasoning models that reject custom temperatures. For local models (e.g., Ollama), "
+        "turning this on with temperature 0.0 improves rating consistency."
+    ),
     kind=ParameterKind.BOOLEAN,
     default=False,
 )
