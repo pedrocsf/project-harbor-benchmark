@@ -270,7 +270,7 @@ QTableCornerButton::section {
     border: none;
 }
 QDialog#parametersDialog, QWidget#parametersContent, QScrollArea#parametersScroll,
-QDialog#chartCategoryDialog, QFrame#chartCategoryBody {
+QDialog#chartCategoryDialog, QFrame#chartCategoryBody, QDialog#promptOptimizationDialog {
     background: $background;
 }
 QFrame#parametersFooter {

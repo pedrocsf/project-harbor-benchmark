@@ -32,6 +32,7 @@ Project Harbor Benchmark lets a team evaluate different LLM and prompt approache
 
 - **25 metrics in four groups, all configurable.** Answer quality: Embedding similarity, Exact match, Token F1, Token recall, Contains answer, ROUGE-1, ROUGE-2, ROUGE-L, BLEU, chrF++, LLM judge and Answer relevancy. Retrieval: Hit rate@k, Context precision@k, Context recall@k, MRR, nDCG@k and Context relevance. Grounding: K-Precision, Context coverage and Faithfulness. Prompt & format: Format compliance, Constraint adherence, Output consistency and Instruction following. Each one has its own parameters, and switching metric or parameters after a run re-scores the stored answers without calling the LLM again.
 - **Prompt configuration & token telemetry.** Configure a prompt label, system prompt, user prompt template (`{question}`), temperature and runs per question (1–10) with live preview. The test prompt is isolated from judge metrics. Input/output token counts are captured automatically when providers return usage metadata.
+- **Automatic prompt optimization (GEPA).** Evolve your system prompt and/or user template (`{question}`) against any of the 25 metrics using GEPA (Genetic-Pareto Reflective Prompt Evolution) over a train/validation split of your dataset, reusing your local, cloud or RAG endpoints and optionally pairing a stronger reflection model. Apply the winning prompt and validate it against the baseline in **Compare…**.
 - **Run history & A/B comparison.** Every completed run is kept in session history, and exported JSON results can be imported as baselines. **Compare…** aligns Baseline (A) and Candidate (B) on the same metric, shows prompt diffs, score/latency/token deltas, filters (improved, regressed, tied), and exports the comparison as JSON or CSV.
 - **RAG evaluation.** Answers come from a model endpoint, a RAG endpoint that also returns the retrieved contexts, or an imported run file. Metrics that need contexts or relevance labels are disabled, with the reason, until the run has them.
 - **Info window.** Formulas, parameters with defaults and ranges, and the reference papers for every metric.
@@ -126,7 +127,7 @@ Loading a new dataset clears the previous result. Changing the metric or its par
 | **Dataset** | **Load dataset…** opens a JSON file; the name and question count appear below. |
 | **Metric** | Drop-down with the 25 metrics in four groups. Metrics whose data is missing are disabled, with the reason in the tooltip. Changing it re-scores the last run without calling the model. |
 | **Answers from** | Model endpoint, RAG endpoint (URL, API key, answer and contexts fields) or Imported run (**Load run…**). Changing it clears the last result. |
-| **Prompt** | Summary of the active prompt and **Configure prompt…** to edit label, system prompt, user template (`{question}`), temperature and runs per question. |
+| **Prompt** | Summary of the active prompt, **Configure prompt…** to edit label, system prompt, user template (`{question}`), temperature and runs per question, and **Optimize prompt…** to evolve the prompt automatically with GEPA. |
 | **Model endpoint / Judge model** | URL, optional API key and optional model name. The provider is chosen from the URL. With a RAG endpoint or an imported run it becomes the optional judge model used by the judge metrics. |
 | **Parameters…** | Opens a dialog with the selected metric's parameters. See [Metric parameters](#metric-parameters). |
 | **Run benchmark / Stop run** | Starts the run, or cancels it (closing the window mid-run is safe). |
@@ -177,7 +178,7 @@ Two optional fields label which contexts should be retrieved. Retrieval metrics 
 
 **Parameters…** opens a dialog for the selected metric only, with one control per parameter, a description under each, and **Restore defaults**. Pressing **Apply** re-scores the last run immediately, without calling the model. The defaults reproduce the classic definition of each metric, and the sidebar says when the defaults are in use. Values live in memory for the session and reset when the app closes. The JSON export includes them under `method_parameters`, so a result always says how it was scored.
 
-For the LLM judge, **Set temperature** is off by default, which means the provider's own default is used (some models reject custom temperatures). The **Temperature** value only applies when it is on.
+For the LLM judge, **Set temperature** is off by default, which means the provider's own default is used (some reasoning models reject custom temperatures). The **Temperature** value only applies when it is on; for local models such as Ollama, turning it on with `0.0` improves rating consistency.
 
 ### The "How it works" explorer
 
@@ -205,6 +206,15 @@ Click **Configure prompt…** in the sidebar to test prompt variations against y
 <br />
 
 Click **Compare…** in the header to open the **Compare runs (A/B)** window. Choose any two runs from the session history (or click **Import JSON…** to load an exported result as a baseline), pick any metric to score both runs on the same scale, inspect the prompt diff and score/latency/token deltas, filter by improved/regressed/tied questions, and export the comparison as JSON or CSV.
+
+### Automatic prompt optimization (GEPA)
+
+Click **Optimize prompt…** in the sidebar to run [GEPA](https://arxiv.org/abs/2507.19457) (Genetic-Pareto Reflective Prompt Evolution; local copy in [`docs/papers/gepa-2507.19457.pdf`](docs/papers/gepa-2507.19457.pdf)) directly against your loaded dataset and selected metric:
+
+- **Components:** choose whether to optimize the **system prompt**, the **user prompt template** (mutations that drop `{question}` are caught and fed back to the reflection model), or both.
+- **Train/validation split & budget:** configure **Max metric calls**, **Train split (%)** and **Reflection minibatch** so candidates are selected by validation score rather than training score alone.
+- **Optional reflection model:** leave blank to reuse your main model/judge endpoint, or point reflection at a stronger local or cloud model while keeping the target model (or RAG endpoint) unchanged. Reflection calls are always isolated from the candidate prompt.
+- **Apply & verify:** inspect the seed vs. best validation score, delta, candidate history and winning prompt, then click **Apply optimized prompt** to load it into the main window and compare Baseline (A) vs. Candidate (B) in **Compare…**. Demo mode includes a simulated optimizer so you can walk through the workflow offline.
 
 ## Evaluating RAG systems
 
@@ -234,7 +244,7 @@ The provider is chosen from the **URL**; there is no extra field.
 
 | Provider | URL | API key | Model |
 |----------|-----|---------|-------|
-| OpenAI-compatible (OpenAI, LM Studio, Ollama, vLLM, OpenRouter, Groq…) | The full `…/chat/completions` URL | Optional (`Authorization: Bearer`) | Optional |
+| OpenAI-compatible (OpenAI, LM Studio, Ollama, vLLM, OpenRouter, Groq…) | The host or full `…/chat/completions` URL (`/v1/chat/completions` is added when the URL has no path) | Optional (`Authorization: Bearer`) | Optional |
 | Anthropic | `https://api.anthropic.com` (the path `/v1/messages` is added when missing) | Required (`x-api-key`) | Required, for example `claude-sonnet-4-5` |
 | Google Gemini | `https://generativelanguage.googleapis.com` (the path `/v1beta/models/<model>:generateContent` is built from **Model**), or the full `…:generateContent` URL | Required (`x-goog-api-key`) | Required when the URL has no path |
 
@@ -305,6 +315,7 @@ Things to keep in mind when reading the scores:
 | Constraint adherence | Zhou et al. 2023, [Instruction-Following Evaluation for Large Language Models (IFEval)](https://arxiv.org/abs/2311.07911) |
 | Output consistency | Wang et al. 2023, [Self-Consistency Improves Chain of Thought Reasoning in Language Models](https://arxiv.org/abs/2203.11171), ICLR |
 | Instruction following | Qin et al. 2024, [InFoBench: Evaluating Instruction Following Ability in Large Language Models](https://arxiv.org/abs/2401.03601), ACL |
+| Prompt optimization (GEPA) | Agrawal et al. 2025/2026, [GEPA: Reflective Prompt Evolution Can Outperform Reinforcement Learning](https://arxiv.org/abs/2507.19457) ([PDF](docs/papers/gepa-2507.19457.pdf)), ICLR 2026 Oral |
 
 ## License
 

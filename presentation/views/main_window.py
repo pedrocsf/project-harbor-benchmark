@@ -54,6 +54,7 @@ from presentation.views.metrics_panel import MetricsPanel
 from presentation.views.chart_category_dialog import ChartCategoryDialog
 from presentation.views.overview_chart import render_overview_chart
 from presentation.views.prompt_config_dialog import PromptConfigDialog, summarize_prompt
+from presentation.views.prompt_optimization_dialog import PromptOptimizationDialog
 from presentation.views.run_comparison_dialog import RunComparisonDialog
 from presentation.views.score_bar_delegate import SCORE_FRACTION_ROLE, ScoreBarDelegate
 from presentation.views.spinner_indicator import SpinnerIndicator
@@ -131,6 +132,7 @@ DEFAULT_CHART_NAME_TEMPLATE = "overview-{group}.png"
 EXPLORER_BUTTON_TEXT = "How it works"
 PROMPT_SECTION_TITLE = "Prompt"
 PROMPT_BUTTON_TEXT = "Configure prompt…"
+OPTIMIZE_PROMPT_BUTTON_TEXT = "Optimize prompt…"
 COMPARE_BUTTON_TEXT = "Compare…"
 COMPARE_BUTTON_COUNT_TEMPLATE = "Compare ({count})…"
 
@@ -159,6 +161,7 @@ class MainWindow(QMainWindow):
         self._metric_explorer: QWidget | None = None
         self._parameters_dialog: MetricParametersDialog | None = None
         self._prompt_dialog: PromptConfigDialog | None = None
+        self._optimization_dialog: PromptOptimizationDialog | None = None
         self._comparison_dialog: RunComparisonDialog | None = None
         self._explorer_button: QPushButton | None = None
         self._build_interface()
@@ -320,11 +323,16 @@ class MainWindow(QMainWindow):
         self._prompt_button = QPushButton(PROMPT_BUTTON_TEXT)
         self._prompt_button.setObjectName("configurePromptButton")
         self._prompt_button.clicked.connect(self._on_prompt_clicked)
+        self._optimize_prompt_button = QPushButton(OPTIMIZE_PROMPT_BUTTON_TEXT)
+        self._optimize_prompt_button.setObjectName("optimizePromptButton")
+        self._optimize_prompt_button.clicked.connect(self._on_optimize_prompt_clicked)
+        self._optimize_prompt_button.setVisible(self._controller.supports_prompt_optimization)
         section = QVBoxLayout()
         section.setSpacing(SECTION_SPACING)
         section.addWidget(self._build_section_title(PROMPT_SECTION_TITLE))
         section.addWidget(self._prompt_card)
         section.addWidget(self._prompt_button)
+        section.addWidget(self._optimize_prompt_button)
         self._refresh_prompt_summary()
         return section
 
@@ -348,6 +356,29 @@ class MainWindow(QMainWindow):
     def _release_prompt_dialog(self, dialog: PromptConfigDialog) -> None:
         dialog.deleteLater()
         self._prompt_dialog = None
+
+    def _on_optimize_prompt_clicked(self) -> None:
+        if self._optimization_dialog is None:
+            self._optimization_dialog = PromptOptimizationDialog(
+                self._controller, self._current_endpoint_inputs
+            )
+            self._center_dialog(self._optimization_dialog)
+        self._optimization_dialog.show()
+        self._optimization_dialog.raise_()
+        self._optimization_dialog.activateWindow()
+
+    def _current_endpoint_inputs(self):
+        rag_input = (
+            self._source_panel.rag_input()
+            if self._controller.answer_source is AnswerSource.RAG_ENDPOINT
+            else None
+        )
+        return (
+            self._endpoint_input.text(),
+            self._api_key_input.text(),
+            self._model_input.text(),
+            rag_input,
+        )
 
     def _build_endpoint_section(self) -> QVBoxLayout:
         self._endpoint_input = QLineEdit(self._options.initial_endpoint)
@@ -461,6 +492,7 @@ class MainWindow(QMainWindow):
             self._metric_explorer,
             self._parameters_dialog,
             self._prompt_dialog,
+            self._optimization_dialog,
             self._comparison_dialog,
         ):
             if window is not None:
@@ -656,6 +688,9 @@ class MainWindow(QMainWindow):
         self._judge_hint.setVisible(not is_model_source)
         self._endpoint_input.setPlaceholderText(ENDPOINT_PLACEHOLDER if is_model_source else OPTIONAL_JUDGE_URL_PLACEHOLDER)
         self._prompt_button.setEnabled(
+            bool(self._controller.questions) and source is not AnswerSource.IMPORTED_RUN
+        )
+        self._optimize_prompt_button.setEnabled(
             bool(self._controller.questions) and source is not AnswerSource.IMPORTED_RUN
         )
         self._discard_results()
@@ -884,6 +919,9 @@ class MainWindow(QMainWindow):
     def _set_configuration_enabled(self, is_enabled: bool) -> None:
         self._source_panel.set_inputs_enabled(is_enabled)
         self._prompt_button.setEnabled(
+            is_enabled and self._controller.answer_source is not AnswerSource.IMPORTED_RUN
+        )
+        self._optimize_prompt_button.setEnabled(
             is_enabled and self._controller.answer_source is not AnswerSource.IMPORTED_RUN
         )
         configuration_widgets = (

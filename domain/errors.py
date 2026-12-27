@@ -36,3 +36,7 @@ class InvalidPromptTemplateError(DomainError):
 
 class ComparisonError(DomainError):
     pass
+
+
+class PromptOptimizationError(DomainError):
+    pass

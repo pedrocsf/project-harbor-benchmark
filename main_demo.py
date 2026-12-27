@@ -16,6 +16,7 @@ from demo.demo_data import (
 )
 from demo.demo_prompt_data import DEMO_INSTRUCTION_PASS_RATES, DEMO_PROMPT_ATTEMPTS, DEMO_TOKEN_USAGE
 from demo.demo_prompt_judge import DemoInstructionFollowingScoringMethod
+from demo.demo_prompt_optimizer import DemoPromptOptimizer
 from demo.demo_question_repository import DemoQuestionRepository
 from demo.demo_rag_data import DEMO_RAG_ENDPOINT, DEMO_RAG_ENTRIES, DEMO_RUN_NAME
 from demo.demo_rag_judges import (
@@ -62,6 +63,7 @@ from domain.usecases.build_rag_walkthrough import BuildRagWalkthrough
 from domain.usecases.load_exported_result import LoadExportedResult
 from domain.usecases.load_imported_run import LoadImportedRun
 from domain.usecases.load_questions import LoadQuestions
+from domain.usecases.optimize_prompt import OptimizePrompt
 from domain.usecases.prepare_scoring_methods import PrepareScoringMethods
 from domain.usecases.rescore_result import RescoreResult
 from domain.usecases.score_imported_run import ScoreImportedRun
@@ -167,6 +169,7 @@ def build_controllers(
         compare_runs=CompareRuns(),
         load_exported_result=LoadExportedResult(JsonExportedResultRepository()),
         export_comparison=ExportComparison(FileComparisonRepository()),
+        optimize_prompt=OptimizePrompt(DemoPromptOptimizer()),
     )
     startup_controller = StartupController(PrepareScoringMethods(demo_methods))
     return startup_controller, EvaluationController(use_cases, demo_methods)

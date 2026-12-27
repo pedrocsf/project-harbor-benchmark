@@ -9,6 +9,7 @@ from domain.entities.evaluation_request import EvaluationRequest
 from domain.entities.evaluation_result import EvaluationResult
 from domain.entities.imported_run import ImportedRun
 from domain.entities.language_model_settings import LanguageModelSettings
+from domain.entities.prompt_optimization import PromptOptimizationRequest, PromptOptimizationResult
 from domain.entities.prompt_settings import PromptSettings
 from domain.entities.question import Question
 from domain.entities.rag_endpoint_settings import (
@@ -34,11 +35,17 @@ from domain.usecases.export_result import ExportResult
 from domain.usecases.load_exported_result import LoadExportedResult
 from domain.usecases.load_imported_run import LoadImportedRun
 from domain.usecases.load_questions import LoadQuestions
+from domain.usecases.optimize_prompt import OptimizePrompt
 from domain.usecases.progress import CancellationCheck, ProgressListener
 from domain.usecases.rescore_result import RescoreResult
 from domain.usecases.run_evaluation import RunEvaluation
 from domain.usecases.score_imported_run import ScoreImportedRun, ScoreImportedRunRequest
-from presentation.controllers.answer_source import AnswerSource, EndpointInput, RagEndpointInput
+from presentation.controllers.answer_source import (
+    AnswerSource,
+    EndpointInput,
+    PromptOptimizationInput,
+    RagEndpointInput,
+)
 
 MISSING_ENDPOINT_MESSAGE = "Enter the LLM URL."
 MISSING_RAG_ENDPOINT_MESSAGE = "Enter the RAG endpoint URL."
@@ -51,6 +58,9 @@ HISTORY_IMPORT_NOT_SUPPORTED_MESSAGE = "This build cannot import exported result
 COMPARISON_EXPORT_NOT_SUPPORTED_MESSAGE = "This build cannot export comparisons."
 UNKNOWN_RUN_MESSAGE = "Could not find the selected run in history."
 NO_OFFLINE_METRICS_MESSAGE = "This category only has metrics that call the judge model."
+OPTIMIZATION_NOT_SUPPORTED_MESSAGE = "This build cannot optimize prompts."
+OPTIMIZATION_IMPORTED_RUN_MESSAGE = "Prompt optimization requires a live model endpoint or RAG endpoint."
+OPTIMIZATION_BUSY_MESSAGE = "Wait for the current task to finish before optimizing prompts."
 RUNNING_STATUS = "Running…"
 SCORING_STATUS = "Scoring…"
 SHUTDOWN_WAIT_MILLISECONDS = 3000
@@ -72,6 +82,7 @@ class EvaluationUseCases:
     compare_runs: CompareRuns | None = None
     load_exported_result: LoadExportedResult | None = None
     export_comparison: ExportComparison | None = None
+    optimize_prompt: OptimizePrompt | None = None
 
 
 class BackgroundWorker(QThread):
@@ -121,6 +132,11 @@ class EvaluationController(QObject):
     prompt_changed = Signal(object)
     prompt_failed = Signal(str)
     history_changed = Signal()
+    optimization_started = Signal(int)
+    optimization_progressed = Signal(int, int)
+    optimization_completed = Signal(object)
+    optimization_failed = Signal(str)
+    optimization_cancelled = Signal()
 
     def __init__(self, use_cases: EvaluationUseCases, scoring_methods: Sequence[ScoringMethod]):
         super().__init__()
@@ -178,6 +194,10 @@ class EvaluationController(QObject):
     @property
     def supports_comparison_export(self) -> bool:
         return self._use_cases.export_comparison is not None
+
+    @property
+    def supports_prompt_optimization(self) -> bool:
+        return self._use_cases.optimize_prompt is not None
 
     @property
     def available_requirements(self) -> frozenset[SampleRequirement]:
@@ -467,6 +487,105 @@ class EvaluationController(QObject):
             self.export_failed.emit(str(error))
             return
         self.exported.emit(str(destination))
+
+    def start_prompt_optimization(
+        self,
+        endpoint_url: str,
+        api_key: str,
+        model_name: str,
+        options: PromptOptimizationInput,
+        rag_input: RagEndpointInput | None = None,
+    ) -> None:
+        if self._use_cases.optimize_prompt is None:
+            self.optimization_failed.emit(OPTIMIZATION_NOT_SUPPORTED_MESSAGE)
+            return
+        if self._worker is not None:
+            self.optimization_failed.emit(OPTIMIZATION_BUSY_MESSAGE)
+            return
+        model_input = EndpointInput(endpoint_url, api_key, model_name)
+        problem = self._find_optimization_problem(model_input, rag_input)
+        if problem is not None:
+            self.optimization_failed.emit(problem)
+            return
+        target_settings = self._model_settings(model_input, self._prompt_settings)
+        rag_settings = (
+            self._rag_settings(rag_input, self._prompt_settings)
+            if self._answer_source is AnswerSource.RAG_ENDPOINT and rag_input is not None
+            else None
+        )
+        reflection_settings = self._reflection_settings(model_input, options.reflection_endpoint)
+        judge_settings = (
+            target_settings.without_prompt()
+            if target_settings is not None
+            else (reflection_settings.without_prompt() if reflection_settings is not None else None)
+        )
+        for scoring_method in self._scoring_methods:
+            scoring_method.configure(judge_settings)
+        request = PromptOptimizationRequest(
+            questions=tuple(self._questions),
+            seed_prompt=self._prompt_settings,
+            method=self._selected_method,
+            target_settings=target_settings if self._answer_source is AnswerSource.MODEL_ENDPOINT else None,
+            rag_settings=rag_settings,
+            reflection_settings=reflection_settings,
+            optimize_system_prompt=options.optimize_system_prompt,
+            optimize_user_template=options.optimize_user_template,
+            max_metric_calls=options.max_metric_calls,
+            train_ratio=options.train_ratio,
+            reflection_minibatch_size=options.reflection_minibatch_size,
+        )
+        optimize_use_case = self._use_cases.optimize_prompt
+        self._launch_optimization_worker(
+            lambda on_progress, is_cancelled: optimize_use_case.execute(request, on_progress, is_cancelled),
+            options.max_metric_calls,
+        )
+
+    def _find_optimization_problem(
+        self, model_input: EndpointInput, rag_input: RagEndpointInput | None
+    ) -> str | None:
+        if not self._questions:
+            return MISSING_DATASET_MESSAGE
+        if self._answer_source is AnswerSource.IMPORTED_RUN:
+            return OPTIMIZATION_IMPORTED_RUN_MESSAGE
+        return self._find_start_problem(model_input, rag_input)
+
+    def _reflection_settings(
+        self, model_input: EndpointInput, reflection_input: EndpointInput | None
+    ) -> LanguageModelSettings | None:
+        if reflection_input is not None and reflection_input.url.strip():
+            return LanguageModelSettings(
+                endpoint_url=reflection_input.url.strip(),
+                api_key=reflection_input.api_key.strip() or None,
+                model_name=reflection_input.model_name.strip() or None,
+            )
+        if model_input.url.strip():
+            return LanguageModelSettings(
+                endpoint_url=model_input.url.strip(),
+                api_key=model_input.api_key.strip() or None,
+                model_name=model_input.model_name.strip() or None,
+            )
+        return None
+
+    def _launch_optimization_worker(self, task: BackgroundTask, max_metric_calls: int) -> None:
+        worker = BackgroundWorker(task, parent=self)
+        worker.progressed.connect(self.optimization_progressed)
+        worker.completed.connect(self._handle_optimization_completed)
+        worker.failed.connect(self._handle_optimization_failed)
+        worker.cancelled.connect(self._handle_optimization_cancelled)
+        worker.finished.connect(self._release_worker)
+        self._worker = worker
+        self.optimization_started.emit(max_metric_calls)
+        worker.start()
+
+    def _handle_optimization_completed(self, result: object) -> None:
+        if isinstance(result, PromptOptimizationResult):
+            self.optimization_completed.emit(result)
+
+    def _handle_optimization_failed(self, message: str) -> None:
+        self.optimization_failed.emit(message)
+
+    def _handle_optimization_cancelled(self) -> None:
+        self.optimization_cancelled.emit()
 
     def _change_parameters(self, identifier: str, apply_change: Callable[[ScoringMethod], None]) -> None:
         method = self.method_by_identifier(identifier)

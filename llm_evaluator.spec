@@ -10,7 +10,7 @@ analysis = Analysis(
     ["main.py"],
     pathex=["."],
     datas=[("models", "models"), ("presentation/assets", "presentation/assets")] + collect_data_files("fastembed"),
-    hiddenimports=collect_submodules("sacrebleu"),
+    hiddenimports=collect_submodules("sacrebleu") + collect_submodules("gepa"),
     excludes=["tkinter", "pytest"],
 )
 archive = PYZ(analysis.pure)

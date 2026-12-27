@@ -7,6 +7,7 @@ from data.gateways.gemini_gateway import GeminiGateway
 from data.gateways.openai_compatible_gateway import OpenAiCompatibleGateway
 from data.gateways.provider_routing_gateway import ProviderRoutingGateway
 from data.gateways.rag_endpoint_gateway import RagEndpointGateway
+from data.optimization.gepa_prompt_optimizer import GepaPromptOptimizer
 from data.repositories.file_comparison_repository import FileComparisonRepository
 from data.repositories.file_result_repository import FileResultRepository
 from data.repositories.json_exported_result_repository import JsonExportedResultRepository
@@ -51,6 +52,7 @@ from domain.usecases.export_result import ExportResult
 from domain.usecases.load_exported_result import LoadExportedResult
 from domain.usecases.load_imported_run import LoadImportedRun
 from domain.usecases.load_questions import LoadQuestions
+from domain.usecases.optimize_prompt import OptimizePrompt
 from domain.usecases.prepare_scoring_methods import PrepareScoringMethods
 from domain.usecases.rescore_result import RescoreResult
 from domain.usecases.run_evaluation import RunEvaluation
@@ -123,11 +125,12 @@ def build_language_model_gateway() -> ProviderRoutingGateway:
 
 def build_controllers() -> tuple[StartupController, EvaluationController]:
     language_model_gateway = build_language_model_gateway()
+    rag_gateway = RagEndpointGateway()
     scoring_methods = build_scoring_methods(language_model_gateway)
     startup_controller = StartupController(PrepareScoringMethods(scoring_methods))
     use_cases = EvaluationUseCases(
         load_questions=LoadQuestions(JsonQuestionRepository()),
-        run_evaluation=RunEvaluation(language_model_gateway, RagEndpointGateway()),
+        run_evaluation=RunEvaluation(language_model_gateway, rag_gateway),
         rescore_result=RescoreResult(),
         build_overview=BuildMetricOverview(),
         export_result=ExportResult(FileResultRepository(), scoring_methods),
@@ -136,6 +139,7 @@ def build_controllers() -> tuple[StartupController, EvaluationController]:
         compare_runs=CompareRuns(),
         load_exported_result=LoadExportedResult(JsonExportedResultRepository()),
         export_comparison=ExportComparison(FileComparisonRepository()),
+        optimize_prompt=OptimizePrompt(GepaPromptOptimizer(language_model_gateway, rag_gateway)),
     )
     return startup_controller, EvaluationController(use_cases, scoring_methods)
 
