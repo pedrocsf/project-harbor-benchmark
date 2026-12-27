@@ -123,3 +123,126 @@ def test_load_exported_result_rejects_invalid_file(tmp_path):
 
     with pytest.raises(RunImportError):
         LoadExportedResult(JsonExportedResultRepository()).execute(bad_file, [])
+
+
+def test_export_reload_and_compare_rag_runs_with_retrieval_metrics(tmp_path):
+    from domain.entities.retrieved_context import RetrievedContext
+    from domain.scoring.rag.retrieval_scoring_methods import (
+        ContextPrecisionScoringMethod,
+        ContextRecallScoringMethod,
+        HitRateScoringMethod,
+        MrrScoringMethod,
+        NdcgScoringMethod,
+    )
+    from domain.usecases.export_result import ExportResult
+
+    questions = (
+        Question("1", "Capital?", "Paris", relevant_context_ids=("doc-1",)),
+        Question("2", "River?", "Amazon", relevant_passages=("The Amazon river flows through Brazil.",)),
+    )
+    baseline_scores = (
+        QuestionScore(
+            questions[0],
+            "Lyon",
+            0.0,
+            1.0,
+            (RetrievedContext("doc-9", "Unrelated text."),),
+        ),
+        QuestionScore(
+            questions[1],
+            "Nile",
+            0.0,
+            1.0,
+            (RetrievedContext("doc-8", "Completely different passage."),),
+        ),
+    )
+    candidate_scores = (
+        QuestionScore(
+            questions[0],
+            "Paris",
+            1.0,
+            0.8,
+            (RetrievedContext("doc-1", "Paris is the capital of France."),),
+        ),
+        QuestionScore(
+            questions[1],
+            "Amazon",
+            1.0,
+            0.8,
+            (RetrievedContext("doc-2", "The Amazon river flows through Brazil."),),
+        ),
+    )
+    methods = [
+        ExactMatchScoringMethod(),
+        HitRateScoringMethod(),
+        ContextPrecisionScoringMethod(),
+        ContextRecallScoringMethod(),
+        MrrScoringMethod(),
+        NdcgScoringMethod(),
+    ]
+    baseline_result = EvaluationResult(baseline_scores, datetime(2026, 12, 3, 12, 0, 0), ExactMatchScoringMethod())
+    candidate_result = EvaluationResult(candidate_scores, datetime(2026, 12, 3, 12, 5, 0), ExactMatchScoringMethod())
+
+    baseline_path = tmp_path / "rag_baseline.json"
+    candidate_path = tmp_path / "rag_candidate.json"
+    exporter = ExportResult(FileResultRepository(), methods)
+    exporter.execute(baseline_result, baseline_path)
+    exporter.execute(candidate_result, candidate_path)
+
+    loader = LoadExportedResult(JsonExportedResultRepository())
+    loaded_baseline = loader.execute(baseline_path, methods)
+    loaded_candidate = loader.execute(candidate_path, methods)
+
+    assert loaded_baseline.result.scores[0].question.relevant_context_ids == ("doc-1",)
+    assert loaded_baseline.result.scores[1].question.relevant_passages == ("The Amazon river flows through Brazil.",)
+
+    for metric in (
+        HitRateScoringMethod(),
+        ContextPrecisionScoringMethod(),
+        ContextRecallScoringMethod(),
+        MrrScoringMethod(),
+        NdcgScoringMethod(),
+    ):
+        comparison = CompareRuns().execute(loaded_baseline, loaded_candidate, metric)
+        assert comparison.baseline_average == pytest.approx(0.0)
+        assert comparison.candidate_average > 0.0
+        assert comparison.improved_count == 2
+
+
+def test_load_exported_result_parses_numeric_context_ids_and_rejects_invalid_labels(tmp_path):
+    valid_path = tmp_path / "numeric_ids.json"
+    valid_document = {
+        "method": "exact_match",
+        "method_name": "Exact match",
+        "scores": [
+            {
+                "id": "1",
+                "question": "Q?",
+                "expected_answer": "A",
+                "given_answer": "A",
+                "score": 1.0,
+                "response_seconds": 0.1,
+                "relevant_context_ids": [101, "doc-2"],
+                "relevant_passages": ["A is the answer."],
+            }
+        ],
+    }
+    valid_path.write_text(json.dumps(valid_document), encoding="utf-8")
+
+    loaded = LoadExportedResult(JsonExportedResultRepository()).execute(valid_path, [ExactMatchScoringMethod()])
+
+    assert loaded.result.scores[0].question.relevant_context_ids == ("101", "doc-2")
+    assert loaded.result.scores[0].question.relevant_passages == ("A is the answer.",)
+
+    for invalid_fields in (
+        {"relevant_context_ids": "doc-1"},
+        {"relevant_context_ids": [True]},
+        {"relevant_passages": "passage"},
+        {"relevant_passages": ["   "]},
+    ):
+        bad_path = tmp_path / "invalid_labels.json"
+        row = dict(valid_document["scores"][0])
+        row.update(invalid_fields)
+        bad_path.write_text(json.dumps({"method": "exact_match", "scores": [row]}), encoding="utf-8")
+        with pytest.raises(RunImportError):
+            LoadExportedResult(JsonExportedResultRepository()).execute(bad_path, [ExactMatchScoringMethod()])

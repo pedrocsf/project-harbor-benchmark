@@ -118,3 +118,40 @@ def test_results_without_contexts_keep_the_old_csv_columns(tmp_path, result):
 
     header = destination.read_text(encoding="utf-8-sig").splitlines()[0]
     assert header == "id,question,expected_answer,given_answer,method,score,response_seconds"
+
+
+def test_json_includes_relevance_labels_only_when_present(tmp_path, result):
+    from domain.entities.retrieved_context import RetrievedContext
+
+    plain_dest = tmp_path / "plain.json"
+    FileResultRepository().save(result, plain_dest)
+    plain_document = json.loads(plain_dest.read_text(encoding="utf-8"))
+    assert "relevant_context_ids" not in plain_document["scores"][0]
+    assert "relevant_passages" not in plain_document["scores"][0]
+
+    rag_scores = (
+        QuestionScore(
+            Question("1", "Capital?", "Brasília", ("doc-1", "doc-2"), ("Brasília é a capital.",)),
+            "Brasília",
+            1.0,
+            1.0,
+            (RetrievedContext("doc-1", "Brasília é a capital."),),
+        ),
+        QuestionScore(
+            Question("2", "Autor?", "Machado"),
+            "Machado",
+            1.0,
+            0.5,
+            (),
+        ),
+    )
+    rag_result = EvaluationResult(rag_scores, datetime(2026, 11, 24, 10, 0, 0), TokenF1ScoringMethod())
+    rag_dest = tmp_path / "rag_labels.json"
+
+    FileResultRepository().save(rag_result, rag_dest)
+
+    rag_document = json.loads(rag_dest.read_text(encoding="utf-8"))
+    assert rag_document["scores"][0]["relevant_context_ids"] == ["doc-1", "doc-2"]
+    assert rag_document["scores"][0]["relevant_passages"] == ["Brasília é a capital."]
+    assert "relevant_context_ids" not in rag_document["scores"][1]
+    assert "relevant_passages" not in rag_document["scores"][1]

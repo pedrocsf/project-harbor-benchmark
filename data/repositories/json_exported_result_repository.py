@@ -16,6 +16,8 @@ from domain.scoring.scoring_method import ScoreKind, ScoringMethod
 
 INVALID_DOCUMENT_MESSAGE = "The file must be a JSON result exported by Project Harbor Benchmark."
 EMPTY_SCORES_MESSAGE = "The exported result contains no scores."
+RELEVANT_CONTEXT_IDS_KEY = "relevant_context_ids"
+RELEVANT_PASSAGES_KEY = "relevant_passages"
 
 
 class StoredScoringMethod(ScoringMethod):
@@ -93,6 +95,8 @@ class JsonExportedResultRepository(ExportedResultRepository):
             identifier=str(identifier),
             text=str(entry.get("question", "")),
             expected_answer=str(entry.get("expected_answer", "")),
+            relevant_context_ids=self._parse_relevant_context_ids(position, entry),
+            relevant_passages=self._parse_relevant_passages(position, entry),
         )
         contexts = None
         if entry.get("contexts") is not None:
@@ -116,3 +120,27 @@ class JsonExportedResultRepository(ExportedResultRepository):
             attempt_answers=attempt_answers,
             attempt_scores=attempt_scores,
         )
+
+    def _parse_relevant_context_ids(self, position: int, entry: dict) -> tuple[str, ...]:
+        values = self._read_optional_list(position, entry, RELEVANT_CONTEXT_IDS_KEY)
+        if any(isinstance(value, (bool, dict, list)) or value is None for value in values):
+            raise RunImportError(
+                f"Row {position}: '{RELEVANT_CONTEXT_IDS_KEY}' must be a list of text or numbers."
+            )
+        return tuple(str(value) for value in values)
+
+    def _parse_relevant_passages(self, position: int, entry: dict) -> tuple[str, ...]:
+        values = self._read_optional_list(position, entry, RELEVANT_PASSAGES_KEY)
+        if not all(isinstance(value, str) and value.strip() for value in values):
+            raise RunImportError(
+                f"Row {position}: '{RELEVANT_PASSAGES_KEY}' must be a list of non-empty text."
+            )
+        return tuple(values)
+
+    def _read_optional_list(self, position: int, entry: dict, key: str) -> list:
+        values = entry.get(key)
+        if values is None:
+            return []
+        if not isinstance(values, list):
+            raise RunImportError(f"Row {position}: '{key}' must be a list.")
+        return values

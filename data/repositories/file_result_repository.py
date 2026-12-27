@@ -98,6 +98,10 @@ class FileResultRepository(ResultRepository):
 
     def _json_row(self, result: EvaluationResult, score: QuestionScore, companions: dict) -> dict:
         row = _score_to_row(score, result.method.identifier)
+        if score.question.relevant_context_ids:
+            row["relevant_context_ids"] = list(score.question.relevant_context_ids)
+        if score.question.relevant_passages:
+            row["relevant_passages"] = list(score.question.relevant_passages)
         if score.contexts is not None:
             row["contexts"] = contexts_to_payload(score.contexts)
         if score.token_usage is not None and score.token_usage.has_counts:
